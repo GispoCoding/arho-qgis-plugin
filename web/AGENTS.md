@@ -1,5 +1,8 @@
 # ARHO website
 
+Read `../AGENTS.md` first. It has the rules for the whole repository: the contracts
+between the parts, the checks and the commit messages.
+
 Website with the user manual of the ARHO plugin, in Finnish and Swedish, built with
 Zensical. `README.md` has the layout, the writing rules and the commands: read it before
 you add or change a page.
