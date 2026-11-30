@@ -1,0 +1,42 @@
+name: Backend new infra
+
+on:
+  pull_request:
+    branches:
+      - "main"
+    paths:
+      - "backend/new_infra/**"
+      - ".github/workflows/backend-new-infra.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test_opentofu_config:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/new_infra
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+
+      - name: Check formatting
+        run: tofu fmt -check -recursive -diff -no-color
+
+      # Each provider has one configuration in a subdirectory (see AGENTS.md), so every
+      # subdirectory with .tf files is validated, without a backend or credentials.
+      - name: Init and validate every configuration
+        run: |
+          for dir in */; do
+            dir="${dir%/}"
+            compgen -G "$dir/*.tf" > /dev/null || continue
+            echo "::group::$dir"
+            tofu -chdir="$dir" init -input=false -backend=false
+            tofu -chdir="$dir" validate -no-color
+            echo "::endgroup::"
+          done
