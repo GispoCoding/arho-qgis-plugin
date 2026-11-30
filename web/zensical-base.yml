@@ -5,8 +5,8 @@
 # repo_url gives the repository link in the header and the "Edit this page"
 # button (edit_uri is in the child files). overrides/partials/source.html keeps
 # the link from calling the GitHub API in every visitor's browser.
-repo_url: https://github.com/GispoCoding/arho-qgis-plugin
-repo_name: GispoCoding/arho-qgis-plugin
+repo_url: https://github.com/GispoCoding/arho
+repo_name: GispoCoding/arho
 
 theme:
   custom_dir: overrides
@@ -39,10 +39,10 @@ extra_javascript:
 extra:
   alternate:
     - name: Suomi
-      link: /arho-qgis-plugin/
+      link: /arho/
       lang: fi
     - name: Svenska
-      link: /arho-qgis-plugin/sv/
+      link: /arho/sv/
       lang: sv
 
 plugins:

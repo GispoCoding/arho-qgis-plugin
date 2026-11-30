@@ -9,7 +9,7 @@ The Finnish site goes to web/site/ and the Swedish site to web/site/sv/.
 Both use the screenshots in web/fi/manual/images/. The script copies them to
 web/sv/manual/images/ (ignored by git) before the Swedish build.
 
---serve starts a local web server at http://localhost:8000/arho-qgis-plugin/,
+--serve starts a local web server at http://localhost:8000/arho/,
 the same path as on GitHub Pages, so the language switch works.
 """
 
@@ -25,7 +25,7 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent
 SITE = WEB / "site"
-PREFIX = "/arho-qgis-plugin"
+PREFIX = "/arho"
 
 
 def copy_shared_images() -> None:
@@ -43,7 +43,7 @@ def build(config: str, *, strict: bool) -> None:
 
 
 class PrefixHandler(http.server.SimpleHTTPRequestHandler):
-    """Serve web/site under /arho-qgis-plugin/ like GitHub Pages does."""
+    """Serve web/site under /arho/ like GitHub Pages does."""
 
     def translate_path(self, path: str) -> str:
         if path == PREFIX:

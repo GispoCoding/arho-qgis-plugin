@@ -3,8 +3,8 @@
 The website of ARHO with the user manual of the ARHO plugin, in Finnish and Swedish, built with
 [Zensical](https://zensical.org/) and published on GitHub Pages:
 
-- Finnish: <https://gispocoding.github.io/arho-qgis-plugin/>
-- Swedish: <https://gispocoding.github.io/arho-qgis-plugin/sv/>
+- Finnish: <https://gispocoding.github.io/arho/>
+- Swedish: <https://gispocoding.github.io/arho/sv/>
 
 The Markdown files here are the only source. There is no Word version.
 
@@ -38,7 +38,7 @@ The Markdown files here are the only source. There is no Word version.
   ```markdown
   !!! info "Inte översatt ännu"
 
-      Det här kapitlet finns bara på finska än så länge. Läs den finska versionen: [Otsikko](/arho-qgis-plugin/manual/<path>/).
+      Det här kapitlet finns bara på finska än så länge. Läs den finska versionen: [Otsikko](/arho/manual/<path>/).
   ```
 
 - **Screenshots**: put the PNG file in `fi/manual/images/` with a name that starts with the page name, for example `plan-create-11.png`. Every image needs an alt text in the page language: `![Kaavasuunnitelma-valikko auki](../images/plan-create-11.png)`. A small button inside a sentence gets `{ .icon }`: `![Tallenna-painike](images/plan-export-3.png){ .icon }`. For a smaller image, add a width in pixels: `{ width="400" }`.
@@ -62,7 +62,7 @@ From `web/`, with [uv](https://docs.astral.sh/uv/):
 uv run --no-project --with-requirements requirements.txt python build.py --serve
 ```
 
-Open <http://localhost:8000/arho-qgis-plugin/>. Run the command again after changes.
+Open <http://localhost:8000/arho/>. Run the command again after changes.
 For live reload of the Finnish site, use `zensical serve` (the language switch and,
 for the Swedish site, the screenshots work only through `build.py`):
 

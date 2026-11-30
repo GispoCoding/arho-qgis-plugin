@@ -6,7 +6,7 @@ hero_buttons:
   - text: Läs användarmanualen
     link: manual/
   - text: Källkoden på GitHub
-    href: https://github.com/GispoCoding/arho-qgis-plugin
+    href: https://github.com/GispoCoding/arho
 hide:
   - navigation
   - toc

@@ -25,14 +25,15 @@ Arho ei ole pelkkä lisäosa. Se on kokonaisuus, jonka kaikkia osia tarvitaan:
 
 ## Avoin lähdekoodi ja osallistuminen { #open-source }
 
-Arhon lähdekoodi on avointa:
+Arhon lähdekoodi on avointa, ja se on [GispoCoding/arho](https://github.com/GispoCoding/arho)-repositoriossa:
 
-- Arho-lisäosa: [GispoCoding/arho-qgis-plugin](https://github.com/GispoCoding/arho-qgis-plugin), GPL v2 -lisenssi
-- Taustajärjestelmä: [GispoCoding/arho-backend](https://github.com/GispoCoding/arho-backend), MIT-lisenssi
+- Arho-lisäosa: [plugin](https://github.com/GispoCoding/arho/tree/main/plugin)-kansio, GPL v2 -lisenssi
+- Taustajärjestelmä: [backend](https://github.com/GispoCoding/arho/tree/main/backend)-kansio, MIT-lisenssi
+- Tämä käyttöohje ja Arhon verkkosivusto: [web](https://github.com/GispoCoding/arho/tree/main/web)-kansio, GPL v2 -lisenssi
 
 Voit osallistua näin:
 
-- Ilmoita virheestä tai ehdota parannusta GitHubin issueissa: [lisäosa](https://github.com/GispoCoding/arho-qgis-plugin/issues), [taustajärjestelmä](https://github.com/GispoCoding/arho-backend/issues).
+- Ilmoita virheestä tai ehdota parannusta [GitHubin issueissa](https://github.com/GispoCoding/arho/issues).
 - Korjaa tätä ohjetta: sivun oikeassa yläkulmassa on muokkauspainike, joka avaa sivun GitHubissa.
 
 Gispo kehittää Arhoa yhdessä sitä käyttävien organisaatioiden kanssa kumppanikehityshankkeissa.

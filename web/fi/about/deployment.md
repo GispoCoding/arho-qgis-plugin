@@ -17,7 +17,7 @@ Arho-lisäosa asennetaan GitHubista kokeellisena lisäosana. Ohje on käyttöohj
 
 ## Taustajärjestelmä { #backend }
 
-Taustajärjestelmän lähdekoodi on [arho-backend](https://github.com/GispoCoding/arho-backend)-repositoriossa. Taustajärjestelmä toimii AWS-pilvipalvelussa, ja se asennetaan Terraformilla. Asennusohje on repositorion tiedostossa [infra/README.md](https://github.com/GispoCoding/arho-backend/blob/main/infra/README.md).
+Taustajärjestelmän lähdekoodi on Arho-repositorion [backend](https://github.com/GispoCoding/arho/tree/main/backend)-kansiossa. Taustajärjestelmä toimii AWS-pilvipalvelussa, ja se asennetaan Terraformilla. Asennusohje on tiedostossa [backend/infra/README.md](https://github.com/GispoCoding/arho/blob/main/backend/infra/README.md).
 
 ## Apua käyttöönottoon { #help }
 

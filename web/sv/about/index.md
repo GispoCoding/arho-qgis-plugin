@@ -25,14 +25,15 @@ Arho är inte bara ett insticksprogram. Det är en helhet där alla delar behöv
 
 ## Öppen källkod och deltagande { #open-source }
 
-Arhos källkod är öppen:
+Arhos källkod är öppen och finns i repositoriet [GispoCoding/arho](https://github.com/GispoCoding/arho):
 
-- Insticksprogrammet Arho: [GispoCoding/arho-qgis-plugin](https://github.com/GispoCoding/arho-qgis-plugin), licens GPL v2
-- Bakgrundssystemet: [GispoCoding/arho-backend](https://github.com/GispoCoding/arho-backend), licens MIT
+- Insticksprogrammet Arho: mappen [plugin](https://github.com/GispoCoding/arho/tree/main/plugin), licens GPL v2
+- Bakgrundssystemet: mappen [backend](https://github.com/GispoCoding/arho/tree/main/backend), licens MIT
+- Den här manualen och Arhos webbplats: mappen [web](https://github.com/GispoCoding/arho/tree/main/web), licens GPL v2
 
 Så här kan du delta:
 
-- Rapportera ett fel eller föreslå en förbättring som ett issue på GitHub: [insticksprogrammet](https://github.com/GispoCoding/arho-qgis-plugin/issues), [bakgrundssystemet](https://github.com/GispoCoding/arho-backend/issues).
+- Rapportera ett fel eller föreslå en förbättring som ett [issue på GitHub](https://github.com/GispoCoding/arho/issues).
 - Rätta den här manualen: knappen för redigering uppe till höger på sidan öppnar sidan på GitHub.
 
 Gispo utvecklar Arho tillsammans med de organisationer som använder det, i partnerutvecklingsprojekt.

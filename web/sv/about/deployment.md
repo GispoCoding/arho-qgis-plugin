@@ -17,7 +17,7 @@ Insticksprogrammet Arho installeras från GitHub som ett experimentellt insticks
 
 ## Bakgrundssystemet { #backend }
 
-Bakgrundssystemets källkod finns i repositoriet [arho-backend](https://github.com/GispoCoding/arho-backend). Bakgrundssystemet körs i molntjänsten AWS och installeras med Terraform. Installationsanvisningen finns i filen [infra/README.md](https://github.com/GispoCoding/arho-backend/blob/main/infra/README.md) i repositoriet.
+Bakgrundssystemets källkod finns i mappen [backend](https://github.com/GispoCoding/arho/tree/main/backend) i Arho-repositoriet. Bakgrundssystemet körs i molntjänsten AWS och installeras med Terraform. Installationsanvisningen finns i filen [backend/infra/README.md](https://github.com/GispoCoding/arho/blob/main/backend/infra/README.md).
 
 ## Hjälp med ibruktagandet { #help }
 
