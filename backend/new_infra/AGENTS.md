@@ -1,5 +1,8 @@
 # ARHO platform infrastructure
 
+Read `../../AGENTS.md` and `../AGENTS.md` (backend) first. The root file has the rules
+for the whole repository, including the commit messages.
+
 `new_infra/` holds the OpenTofu configurations for the shared ARHO platform that replaces
 the AWS deployment in `../infra` (`../docs/transition-plan.md`, task 02 and later). Once
 the AWS instances have moved (task 13), `../infra` is deleted. Until then, do not change

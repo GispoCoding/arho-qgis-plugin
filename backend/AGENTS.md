@@ -1,5 +1,8 @@
 # ARHO backend
 
+Read `../AGENTS.md` first. It has the rules for the whole repository: the contracts
+between the parts, the checks and the commit messages.
+
 A PostGIS land use planning database for the Ryhti data model, plus four AWS lambdas that
 manage it and move plan data. Python 3.13. `README.md` has the setup and the procedures;
 `Makefile` has the commands (it sources `.env`). `infra/AGENTS.md` covers Terraform and AWS.
