@@ -1,5 +1,8 @@
 # ARHO backend infrastructure
 
+Read `../../AGENTS.md` and `../AGENTS.md` (backend) first. The root file has the rules
+for the whole repository, including the commit messages.
+
 `infra/` is one flat Terraform root module (one workspace per deployment) with one nested
 local module, `x-road/`, gated by the `enable_x_road` variable. `README.md` here has the
 procedures; this file has what the code does not say.
