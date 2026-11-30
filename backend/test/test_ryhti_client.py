@@ -13,7 +13,7 @@ from shapely.geometry import shape
 from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.orm import Session
 
-from database import models
+from database import codes, models
 from database.base import PROJECT_SRID
 from ryhti_client.database_client import DatabaseClient
 from ryhti_client.ryhti_client import RyhtiClient
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from requests_mock.request import _RequestObjectProxy
     from sqlalchemy.orm import Session
 
-    from database import codes
+    from database.base import VersionedBase
     from ryhti_client.serializer import PlanSerializer
 
 mock_rule = "random_rule"
@@ -262,6 +262,69 @@ def test_related_land_use_area(
     assert other_area_in_dict
 
     assert other_area_in_dict["relatedPlanObjectKeys"] == [land_use_area_instance.id]
+
+
+def test_related_land_use_area_for_point(
+    *,
+    complete_test_plan: models.Plan,
+    land_use_area_instance: models.LandUseArea,
+    preparation_status_instance: codes.LifeCycleStatus,
+    type_of_underground_instance: codes.TypeOfUnderground,
+    type_of_plan_regulation_group_instance: codes.TypeOfPlanRegulationGroup,
+    plan_instance: models.Plan,
+    temp_session_feature: ReturnSame[VersionedBase],
+    database_client: DatabaseClient,
+    plan_serializer: PlanSerializer,
+) -> None:
+    """Test that the land use area that contains a point of type 'rakennuspaikka'
+    is added to the related plan objects list of the point.
+    """
+    building_site_group = temp_session_feature(
+        models.PlanRegulationGroup(
+            short_name="RP",
+            plan=plan_instance,
+            ordering=7,
+            type_of_plan_regulation_group=type_of_plan_regulation_group_instance,
+            name={"fin": "test_building_site_plan_regulation_group"},
+        )
+    )
+    temp_session_feature(
+        models.PlanRegulation(
+            lifecycle_status=preparation_status_instance,
+            type_of_plan_regulation=temp_session_feature(
+                codes.TypeOfPlanRegulation(value="rakennuspaikka", status="LOCAL")
+            ),
+            plan_regulation_group=building_site_group,
+            ordering=1,
+        )
+    )
+    building_site_point = temp_session_feature(
+        models.Point(
+            geom=from_shape(
+                shape({"type": "MultiPoint", "coordinates": [[382500, 6678500]]}),
+                srid=PROJECT_SRID,
+                extended=True,
+            ),
+            lifecycle_status=preparation_status_instance,
+            type_of_underground=type_of_underground_instance,
+            plan=plan_instance,
+            plan_regulation_groups=[building_site_group],
+        )
+    )
+
+    plan = database_client.get_plan(complete_test_plan.id)
+    plan_dict = to_json_dict(plan_serializer.serialize_plan(plan))
+    point_in_dict = next(
+        (
+            plan_object
+            for plan_object in plan_dict["planObjects"]
+            if plan_object["planObjectKey"] == building_site_point.id
+        ),
+        None,
+    )
+
+    assert point_in_dict
+    assert point_in_dict["relatedPlanObjectKeys"] == [land_use_area_instance.id]
 
 
 def test_related_land_use_area_multiple_containers(
