@@ -47,4 +47,7 @@ Change both sides of a contract in the same pull request.
 - End every commit message and pull request description with the line
   `Assisted-by: Claude Code`. It replaces the `Co-Authored-By` trailer and the session
   link: those stay out.
+- Name the branch `feature/<name>`, `fix/<name>` or `chore/<name>`. The prefix gives the
+  pull request its required changelog label (README, "Pull request labels"); a branch
+  without one needs the label by hand.
 - Merge with a merge commit or a rebase when the history of the commits matters.
