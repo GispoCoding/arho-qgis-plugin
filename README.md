@@ -66,7 +66,8 @@ Change both sides of a contract in the same pull request.
   changes.
 - A changelog label is still required: `feature`, `enhancement`, `fix`, `bug`,
   `internal`, `chore`, `documentation` or `skip-changelog`. The branch prefixes
-  `feature/`, `fix/` and `chore/` add one automatically.
+  `feature/`, `fix/` and `chore/` add one automatically. The same workflow then
+  checks that the pull request has one; a label added by hand runs the check again.
 
 ### Releases
 
