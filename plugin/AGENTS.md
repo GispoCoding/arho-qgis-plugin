@@ -1,5 +1,8 @@
 # ARHO feature template (QGIS plugin)
 
+Read `../AGENTS.md` first. It has the rules for the whole repository: the contracts
+between the parts, the checks and the commit messages.
+
 QGIS plugin, Python package `arho_feature_template`. It must run on QGIS 3 (Qt 5 / PyQt5)
 and QGIS 4 (Qt 6 / PyQt6). `arho_feature_template/qgis_plugin_tools` is a git submodule:
 change it in its own repository.
