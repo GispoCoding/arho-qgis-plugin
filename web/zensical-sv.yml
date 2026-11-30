@@ -2,7 +2,7 @@ INHERIT: zensical-base.yml
 
 site_name: Arho
 site_description: Datamodellbaserad planläggning med QGIS
-site_url: https://gispocoding.github.io/arho-qgis-plugin/sv/
+site_url: https://gispocoding.github.io/arho/sv/
 docs_dir: sv
 site_dir: site/sv
 edit_uri: edit/main/web/sv/
