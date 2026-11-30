@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-USER_MANUAL_URL = "https://gispocoding.github.io/arho-qgis-plugin/manual/"
+USER_MANUAL_URL = "https://gispocoding.github.io/arho/manual/"
 
 
 class Plugin:
