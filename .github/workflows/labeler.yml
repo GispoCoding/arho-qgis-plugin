@@ -1,6 +1,11 @@
-name: "Pull Request Labeler"
+name: "Pull request labels"
 on:
-  - pull_request_target
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+
+concurrency:
+  group: labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   labeler:
@@ -10,3 +15,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/labeler@v6
+
+  # Runs after the labeler and reads the labels from the API: labels that the labeler
+  # adds with GITHUB_TOKEN are not in the event and start no new workflow run.
+  enforce-label:
+    needs: labeler
+    permissions:
+      pull-requests: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a changelog label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          REQUIRED: "feature enhancement fix bugfix bug internal chore documentation skip-changelog"
+        run: |
+          labels=$(gh pr view "$PR" --repo "$REPO" --json labels --jq '.labels[].name')
+          for label in $REQUIRED; do
+            if grep -qxF "$label" <<< "$labels"; then
+              echo "Changelog label: $label"
+              exit 0
+            fi
+          done
+          echo "::error::Select at least one label for the PR: $REQUIRED"
+          exit 1
