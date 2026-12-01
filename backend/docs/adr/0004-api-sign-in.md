@@ -1,0 +1,77 @@
+# API sign-in: tenant secret and database login
+
+Decided 2026-11-19. Issue #690. Related: [0003](0003-tenant-registry.md),
+[0005](0005-database-credentials-per-tenant.md).
+
+The API is reachable only from the networks where the tenant databases are reachable ([transition plan](../transition-plan.md)
+decision 7), but many tenants share it, and one tenant must never reach another's data. A
+caller therefore proves two things on every request: that it belongs to the tenant, with a
+tenant secret, and that it may use the tenant's data, with a database login. The API holds no
+database credentials of its own; it uses the login it is given. This answers the open question
+of #690 ("can we hand over the database credentials from QGIS to the API?") with yes, plus the
+tenant secret. It replaces the short-lived token made by a database function, proposed in the
+redesign document.
+
+## The request
+
+Every request carries three headers:
+
+- `X-Arho-Tenant`: the `tenant_id`.
+- `X-Arho-Tenant-Secret`: the tenant secret.
+- `Authorization: Basic`: the user's database user name and password.
+
+They never go in the request body or the URL. The API holds them only for the request, or for
+the job it starts ([0006](0006-jobs-in-the-api-container.md)), never writes them to disk or a
+queue, and never logs them: logging and error tracking scrub these headers.
+
+## The checks, in order
+
+1. Look up `tenant_id` in the registry and compare the tenant secret with its stored hashes,
+   in constant time ([0003](0003-tenant-registry.md)). The tenant must be enabled.
+2. Connect to the tenant's cluster with the user's login.
+3. Only after both succeed, use the tenant's X-Road and SYKE credentials, if the tenant has
+   X-Road ([0003](0003-tenant-registry.md)).
+
+An unknown tenant, a disabled tenant, a wrong tenant secret and a failed database login all
+give the same `401`, so the answer does not tell which tenants exist. A caller who passes
+both checks but lacks the role an action needs gets a `403` that names the role
+([0005](0005-database-credentials-per-tenant.md)).
+
+The tenant secret is the first gate, in front of the database. It also covers a case the
+separate clusters do not: decision 4 gives every cluster the same role names, so one person's
+password could happen to work on another tenant's cluster.
+
+## Rate limits
+
+Failed attempts are limited per source address and per `tenant_id`, and a burst of failures
+raises an alert in Grafana ([transition plan](../transition-plan.md) decision 9). There is no lockout, because a lockout would
+let anyone block a customer by sending its `tenant_id` with wrong secrets. The counters are
+kept in memory per API replica; with several replicas the real limit is that many times
+higher, until a shared store is added with the second replica.
+
+## Transport
+
+HTTPS only, also inside the VPN, because the IP allow list and site-to-site access modes
+carry the traffic outside our own tunnel. The API has a public DNS name that resolves to its
+private address, and a Let's Encrypt certificate obtained with the DNS-01 challenge, so QGIS
+trusts it without a custom CA. The DNS provider must support DNS-01 through an API; task 02
+(#655) picks it.
+
+## The plugin
+
+- The plugin settings hold the API address and the `tenant_id`, which are not secret.
+- The tenant secret is kept in the QGIS authentication database, encrypted with the user's
+  master password, as an auth configuration that the plugin refers to by id.
+- The database login comes from the user's existing QGIS PostgreSQL connection, so the user
+  does not enter it twice.
+
+A customer's admin can hand these out as one settings file or through the QGIS auth
+configuration export.
+
+## Consequences
+
+- The tenant secret is shared by all users of a tenant. Anyone who leaves the customer keeps
+  it until it is rotated, but still needs a working database login.
+- Every request opens a database connection with the user's login, so connection pooling is
+  per user and tenant, not one shared pool.
+- Task 08 (#661) changes the plugin to send the three headers.
