@@ -68,6 +68,36 @@ trusts it without a custom CA. The DNS provider must support DNS-01 through an A
 A customer's admin can hand these out as one settings file or through the QGIS auth
 configuration export.
 
+## Open question: direct database connections
+
+The tenant secret guards only the API. QGIS connects to the tenant's cluster directly,
+through the customer's access mode (#695), with the database login alone. Every cluster uses
+the same role names, user names are easy to guess (`firstname.lastname`), and PostgreSQL has
+no lockout after failed logins. Someone who reaches another tenant's cluster address could
+therefore try logins there, and a reused or weak password would let them in.
+
+The proposed answer, to be decided in the access modes ADR (#695): every tenant's access
+path reaches only its own cluster and the API. The access mode is chosen per tenant, so the
+separation is set up per tenant too:
+
+- IP allow list: the cluster's IP filter lists only that tenant's addresses.
+- WireGuard: a WireGuard interface of its own per tenant, with forwarding rules that allow
+  only that tenant's cluster.
+- SSH tunnel: an account per tenant, with `PermitOpen` limited to its own cluster and the API.
+- Site-to-site: the tenant's VPN gateway forwards only to its own cluster.
+
+Gispo staff are the one exception: their own WireGuard peers and SSH accounts reach every
+cluster, for admin and support work, and they sign in with their personal logins
+([0008](0008-who-adds-database-users.md)). These peers and accounts belong to named staff
+members only, and are removed when someone leaves.
+
+The platform server is allowed in every cluster, or shares one private network with all of
+them; UpCloud always allows the whole range of an attached SDN network. That is safe only
+because the server forwards each tenant's traffic to that tenant's cluster alone, and its own
+API traffic is guarded by the tenant secret. Onboarding ([0003](0003-tenant-registry.md))
+checks from the tenant's access path that the API answers and that another tenant's cluster
+cannot be reached.
+
 ## Consequences
 
 - The tenant secret is shared by all users of a tenant. Anyone who leaves the customer keeps
