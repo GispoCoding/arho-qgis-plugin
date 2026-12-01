@@ -1,0 +1,153 @@
+# Tenant registry
+
+Decided 2026-11-20. Issue #689. Related: [0004](0004-api-sign-in.md),
+[0005](0005-database-credentials-per-tenant.md), [0006](0006-jobs-in-the-api-container.md),
+[0008](0008-who-adds-database-users.md).
+
+The shared platform serves many customers (tenants) from one API container, and each tenant
+has its own PostgreSQL cluster ([transition plan](../transition-plan.md) decisions 4 and 5). The tenant registry is the single
+source of truth for which tenants exist: Terraform creates a cluster for each, and the API
+reads it to know where each tenant's database is and which X-Road identity to use. It holds no
+database credentials: the user sends their own database login with every call
+([0004](0004-api-sign-in.md)), and the credentials for migrations and setup are in a separate
+file ([0005](0005-database-credentials-per-tenant.md)).
+
+## Contents
+
+One entry per tenant:
+
+- `tenant_id`: a lowercase slug, `[a-z0-9-]`, such as `example-city`. It never changes once issued,
+  because it names the cluster and appears in plugin settings, logs and monitoring labels.
+- A display name.
+- `enabled`.
+- `tenant_secrets`: a list of tenant secrets ([0004](0004-api-sign-in.md)). A list, so that a
+  secret can be rotated without downtime: add the new one, let users switch, remove the old
+  one. Today each tenant has one secret shared by its users; per-user secrets would fit the
+  same list.
+- The cluster: plan size and `termination_protection` (default `true`), read by Terraform.
+- The database: address, port, database name and TLS mode (`verify-full` against the
+  provider's CA). The address is filled in after Terraform has created the cluster, so it is
+  optional until then.
+- `xroad`, optional: the full X-Road client id (instance, member class, member code and
+  subsystem code, for example `FI-TEST/GOV/0123456-7/arho`), the SYKE `clientId` and
+  `secret`, and the X-Road TLS client certificate and key if the security server requires
+  client TLS per subsystem (task 12, #665, settles that). The block is complete or missing; a
+  block with only some of its fields is an error.
+
+A tenant without `xroad` uses only the database. The actions that need Ryhti (validate,
+finalize, get permanent identifier) answer `409` with "X-Road is not configured for this
+tenant" before doing any work; the local actions (get plan, import, copy, WFS import, jobs)
+work as usual. Such a tenant needs none of the DVV and SYKE steps of task 01.
+
+The list of fields is not final. A new field goes into the code first, as an optional field
+with a default, and then into the registry. A `schema_version` at the top of the file makes a
+larger reshape explicit.
+
+The registry holds only machine-readable data that code reads. Free-form notes about a tenant,
+such as who manages its users ([0008](0008-who-adds-database-users.md)), do not go in it.
+
+## Storage
+
+The registry is one YAML file per environment in arho-deploy (`tenants.test.yaml`,
+`tenants.prod.yaml`), encrypted with sops like the other secrets ([transition plan](../transition-plan.md) decision 8). Every
+value is encrypted; nothing in it is plain text in the repository. The tenant secrets are
+stored there in plain text under that encryption, so they can be handed out again.
+
+## Code
+
+The registry model (Pydantic) lives in the API code, which reads it. Unknown fields are
+errors, so a misspelt field fails loudly instead of being ignored. Next to the model, a module
+of the API image has two commands, run in the existing image as
+`python -m ryhti_client.registry …`, not as a new tool:
+
+- `check` validates the decrypted file. Given `tofu output -json`, it also reports any tenant
+  whose address differs from the cluster Terraform knows, which catches copy mistakes and
+  recreated clusters.
+- `render` does the same and writes the copy for the server: each tenant secret replaced by
+  its SHA-256 hash, so the server never holds a working tenant secret. A plain SHA-256 is
+  enough because the secrets are random 256-bit tokens, not passwords. It refuses an enabled
+  tenant without an address.
+
+Make targets in arho-deploy wrap them (`make registry-check`, `make registry-render`) and run
+the image of the release being deployed, so the model always matches the API that reads the
+file. The pre-commit hook in arho-deploy runs the check. The deploy runs the render, and
+Ansible copies its output to the server as a Docker Compose secret
+(`/run/secrets/tenants.yaml`), readable only by the container user. All logic is in Python;
+Ansible only calls the targets and copies files. CI holds no sops key and only checks that the
+file is encrypted.
+
+The API reads the file at startup and refuses to start if it does not parse. A change to the
+registry is a deploy, which switches the API container while the old one finishes its jobs
+([0006](0006-jobs-in-the-api-container.md), [0007](0007-deploy-process.md)). There is no hot
+reload.
+
+No endpoint ever returns registry contents. The registry is used on the server only, after
+the caller has passed both checks of [0004](0004-api-sign-in.md).
+
+## Terraform
+
+A Make target extracts the tenant ids and the cluster fields from the decrypted registry and
+passes them to Terraform as `TF_VAR_tenants`, next to the existing variable file. Terraform
+creates one managed PostgreSQL cluster per tenant with `for_each`. No other field, and no
+secret, reaches Terraform or its state.
+
+Removing an entry, or misspelling an id, would make Terraform destroy that tenant's cluster
+and its data. Two guards stop that:
+
+- Each cluster has UpCloud's termination protection, which refuses to delete or power off the
+  cluster, set from the tenant's `termination_protection`. Terraform's `prevent_destroy`
+  cannot do this, because it applies to every instance of a `for_each` resource at once.
+  Task 03 (#656) tests that a protected cluster cannot be destroyed.
+- The Make target refuses to apply a plan that destroys any cluster, unless a flag is given.
+
+## Onboarding a tenant
+
+An operator does this by hand, from their own machine, in a local arho-deploy working copy.
+Nothing is pushed until the tenant works.
+
+1. Pull current `main`. With `sops edit tenants.<env>.yaml`, add the tenant: id, display name,
+   cluster fields, a tenant secret from `openssl rand -base64 32`, and the `xroad` block if
+   the tenant uses X-Road. No address yet.
+2. `make tf-plan`, check that exactly one new cluster appears with the right name and size,
+   then `make tf-apply`.
+3. From `tofu output`, put the address into the registry entry and the SU credentials into
+   `db-admin.<env>.yaml`. Generate the DBA password into the same `db-admin` entry
+   ([0005](0005-database-credentials-per-tenant.md)).
+4. `make setup-db tenant=<id>` over WireGuard. It creates the DBA role, the database and
+   PostGIS, which proves that SU, DBA and the address are right.
+5. Deploy: the registry is rendered and checked against `tofu output`, the tenant database is
+   migrated as DBA, and the API restarts. Check that the API answers for the new tenant with
+   a test login.
+6. Commit, push and merge into `main`.
+7. As SU, create the personal logins of the Gispo staff; as DBA, create the admin logins the
+   customer asks for ([0008](0008-who-adds-database-users.md)).
+8. Hand the tenant secret, the admin passwords and the plugin settings to the customer.
+   Whoever manages the tenant's users, the customer's admins or we, creates the users and
+   grants `arho_finalize`.
+
+`make tf-apply` and the deploy accept uncommitted changes, but refuse to run when the local
+branch is behind `origin/main`, so that a local deploy never rolls back a colleague's merge.
+While the new tenant exists only locally, a colleague who applies from `main` gets a plan
+that would destroy its cluster, which the guards above refuse; a colleague who deploys from
+`main` drops the tenant from the API until the merge, which does no harm before the hand-off.
+If the operator's machine is lost midway, SU can be read again from `tofu output`, DBA reset
+with it, and the steps repeated from step 3.
+
+## Offboarding a tenant
+
+1. Set `enabled: false` and deploy, so the API refuses the tenant.
+2. Take a final `pg_dump` to Object Storage ([transition plan](../transition-plan.md) decision 10) and agree its retention
+   with the customer.
+3. Set `termination_protection: false` and apply.
+4. Remove the entry and its `db-admin` entry, and apply with the destroy flag.
+
+## Consequences
+
+- Adding a tenant needs a Terraform apply and a deploy. With tens of tenants this is
+  acceptable; a platform database or OpenBao can replace the file later without changing what
+  the API reads.
+- The address exists in two places, the registry and the Terraform state. The check against
+  `tofu output` at deploy keeps them in step.
+- The registry and the SYKE secrets sit on the platform server, so a compromise of that server
+  exposes every tenant's X-Road and SYKE credentials. Only the tenant secrets are protected by
+  hashing.
