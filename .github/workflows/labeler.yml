@@ -29,7 +29,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-          REQUIRED: "feature enhancement fix bugfix bug internal chore documentation skip-changelog"
+          REQUIRED: "enhancement bug internal documentation"
         run: |
           labels=$(gh pr view "$PR" --repo "$REPO" --json labels --jq '.labels[].name')
           for label in $REQUIRED; do

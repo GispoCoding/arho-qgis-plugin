@@ -64,10 +64,14 @@ Change both sides of a contract in the same pull request.
 
 - The [labeler](.github/workflows/labeler.yml) workflow adds the `plugin`, `backend` and `web` labels by the paths a pull request
   changes.
-- A changelog label is still required: `feature`, `enhancement`, `fix`, `bug`,
-  `internal`, `chore`, `documentation` or `skip-changelog`. The branch prefixes
-  `feature/`, `fix/` and `chore/` add one automatically. The same workflow then
-  checks that the pull request has one; a label added by hand runs the check again.
+- A changelog label is still required: `enhancement`, `bug`, `internal` or
+  `documentation`. Issues use the same labels. The branch prefix adds one
+  automatically: `feature/` adds `enhancement`, `fix/` adds `bug` and `chore/` adds
+  `internal`. Other branches need the label by hand. The same workflow then checks
+  that the pull request has one; a label added by hand runs the check again.
+- The [Release Drafter](.github/release-drafter.yml) sorts the changes by these
+  labels. `enhancement` raises the minor version, the others the patch version; a
+  major version is set by hand in the release draft.
 
 ### Releases
 
