@@ -1,6 +1,6 @@
 # Deploy process: signed releases, pulled by the server
 
-Decided 2026-11-23. Issue #748. Related: [0003](0003-tenant-registry.md),
+Decided 2026-11-23. Issue #749. Related: [0003](0003-tenant-registry.md),
 [0005](0005-database-credentials-per-tenant.md), [0006](0006-jobs-in-the-api-container.md).
 
 A merge into `main` should reach the test platform without anyone running a deploy by hand,
