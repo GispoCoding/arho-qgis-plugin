@@ -11,23 +11,16 @@ template: |
 categories:
   - title: "🚀 Uudet ominaisuudet"
     labels:
-      - "feature"
       - "enhancement"
   - title: "🐛 Korjaukset"
     labels:
-      - "fix"
-      - "bugfix"
       - "bug"
   - title: "📖 Dokumentaatio"
     labels:
       - "documentation"
   - title: "🧰 Ylläpito"
     labels:
-      - "chore"
       - "internal"
-
-exclude-labels:
-  - "skip-changelog"
 
 # The releases are plugin releases: leave out pull requests that change only the backend.
 include-paths:
@@ -36,19 +29,9 @@ include-paths:
 change-template: "- $TITLE @$AUTHOR (#$NUMBER)"
 change-title-escapes: '\<*_&' # You can add # and @ to disable mentions, and add ` to disable code blocks.
 
+# A major version is set by hand in the release draft.
 version-resolver:
-  major:
-    labels:
-      - "major"
-      - "breaking"
   minor:
     labels:
-      - "minor"
-      - "feature"
       - "enhancement"
-  patch:
-    labels:
-      - "patch"
-      - "fix"
-      - "bug"
   default: patch
