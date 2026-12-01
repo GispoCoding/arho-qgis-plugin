@@ -96,7 +96,9 @@ code list loads and the deploy agent ([0005](0005-database-credentials-per-tenan
 
 ## When someone leaves
 
-The tenant's admin, or we in a tenant we manage, drops the login. The tenant secret
+The tenant's admin, or we in a tenant we manage, drops the login. When a Gispo staff member
+leaves, we drop their personal login in every cluster and remove their WireGuard peer and SSH
+key, which reach every cluster ([0004](0004-api-sign-in.md)). The tenant secret
 ([0004](0004-api-sign-in.md)) does nothing without a login, so it is rotated only when an admin
 leaves or a leak is suspected.
 

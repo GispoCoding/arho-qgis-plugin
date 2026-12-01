@@ -47,7 +47,10 @@ or on another cloud.
    subsystem and signing certificate. FI-TEST first, FI when the first customer goes live.
 7. **Access.** Chosen per customer with its IT department. We build the IP allow list and a
    WireGuard relay first. Site-to-site VPN (UpCloud VPN Gateway) is an option once a
-   customer's preference is known. Developers use WireGuard.
+   customer's preference is known. An SSH tunnel is a further option, at least for our own
+   staff. Staff reach every tenant's cluster, through WireGuard or an SSH tunnel, for admin
+   and support work ([ADR 0008](adr/0008-who-adds-database-users.md)). A customer's access
+   reaches only its own cluster and the API ([ADR 0004](adr/0004-api-sign-in.md)).
 8. **Secrets.** sops-encrypted files in arho-deploy, placed on the servers as Docker Compose
    secrets (files, not environment variables). A later move to OpenBao stays possible.
 9. **Monitoring.** Prometheus, Alertmanager, Loki and Grafana on a separate small UpCloud
@@ -108,6 +111,7 @@ the test platform works; task 13 moves them and destroys every AWS deployment.
 | Does Terraform state locking work in UpCloud Object Storage? | Task 02 |
 | Can many VPN gateways connect to one platform network, one per customer? | UpCloud |
 | Who adds database users: us or the customer's admin? | Task 04 |
+| Can a QGIS user reach another tenant's cluster directly, without the API and its tenant secret? ([ADR 0004](adr/0004-api-sign-in.md)) | Task 04 (#695), task 03 |
 | Do stored QGIS projects hold the database host name? | One project check |
 | What do the platforms cost per month, with a cluster per customer? | Us, from UpCloud prices |
 
