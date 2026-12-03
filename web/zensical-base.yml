@@ -39,10 +39,10 @@ extra_javascript:
 extra:
   alternate:
     - name: Suomi
-      link: /arho/
+      link: /arho-qgis-plugin/
       lang: fi
     - name: Svenska
-      link: /arho/sv/
+      link: /arho-qgis-plugin/sv/
       lang: sv
 
 plugins:

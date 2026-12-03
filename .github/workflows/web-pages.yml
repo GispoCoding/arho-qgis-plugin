@@ -1,7 +1,7 @@
 name: Website
 
 # Builds the website with the user manual (web/) and publishes it on GitHub Pages:
-# https://gispocoding.github.io/arho/ (Finnish) and .../sv/ (Swedish).
+# https://gispocoding.github.io/arho-qgis-plugin/ (Finnish) and .../sv/ (Swedish).
 # Pull requests only get the build, which fails on warnings (broken links, missing images).
 on:
   push:

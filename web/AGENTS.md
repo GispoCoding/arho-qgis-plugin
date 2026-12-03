@@ -13,8 +13,8 @@ Run everything from `web/`.
 
 - The manual describes the plugin in `../plugin/`. Take button names, menu paths and
   dialog texts from its code and `.ui` files.
-- The site addresses use the GitHub Pages path `arho`, the repository name. Site-internal
-  links start with `/arho/`.
+- The site addresses use the GitHub Pages path `arho-qgis-plugin`, the repository name.
+  Site-internal links start with `/arho-qgis-plugin/`.
 
 ## Check
 
