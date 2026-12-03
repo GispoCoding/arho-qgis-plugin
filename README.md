@@ -15,7 +15,7 @@ the commands of a part from its folder. The README of each part has its details.
 
 ## Documentation
 
-The user manual is on the Arho website in Finnish and Swedish: <https://gispocoding.github.io/arho/>
+The user manual is on the Arho website in Finnish and Swedish: <https://gispocoding.github.io/arho-qgis-plugin/>
 
 ## Development
 
