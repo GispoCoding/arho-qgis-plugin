@@ -1,6 +1,7 @@
 name: "Pull request labels"
 on:
-  pull_request_target:
+  # Not pull_request_target: that runs with a write token on pull requests from forks.
+  pull_request:
     types: [opened, reopened, synchronize, edited, labeled, unlabeled]
 
 concurrency:
@@ -9,17 +10,21 @@ concurrency:
 
 jobs:
   labeler:
+    # A pull request from a fork gets a read-only token and is labelled by hand.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       pull-requests: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/labeler@v6
+      - uses: actions/labeler@b8dd2d9be0f68b860e7dae5dae7d772984eacd6d # v6.2.0
 
   # Runs after the labeler and reads the labels from the API: labels that the labeler
   # adds with GITHUB_TOKEN are not in the event and start no new workflow run.
   enforce-label:
     needs: labeler
+    # Also when the labeler was skipped for a fork.
+    if: ${{ !cancelled() && needs.labeler.result != 'failure' }}
     permissions:
       pull-requests: read
     runs-on: ubuntu-latest
