@@ -148,10 +148,10 @@ last failure and its reason, and whether a pin is set. From these, Prometheus al
   up to 16);
 - a pin older than 24 hours, so a forgotten pin does not leave a platform behind `main`.
 
-Grafana shows the deployed version and commit of each platform. The test platform has no
-Prometheus: the agent writes the metrics from the start, and the alerts in this ADR come with
-the monitoring of production (task 11, #664, and task 14, #667). Until then a failure on test
-shows in the agent's log and in `make deploy-status`.
+Grafana shows the deployed version and commit of each platform. The test platform starts
+without monitoring: the agent writes the metrics from the start, and the alerts in this ADR
+come with monitoring (task 11, #664), once the test platform works and before production.
+Until then a failure on test shows in the agent's log and in `make deploy-status`.
 
 The agent needs cosign and crane (to resolve tags and read the artifact). It runs both as
 their official images, pinned by digest in a Compose file next to the agent, which Dependabot

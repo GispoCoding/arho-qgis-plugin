@@ -54,7 +54,9 @@ or on another cloud.
 8. **Secrets.** sops-encrypted files in arho-deploy, placed on the servers as Docker Compose
    secrets (files, not environment variables). A later move to OpenBao stays possible.
 9. **Monitoring.** Prometheus, Alertmanager, Loki and Grafana on a separate small UpCloud
-   server, so alerts still work when the platform server is down. Logs stay in Finland.
+   server, so alerts still work when the platform server is down. Logs stay in Finland. It
+   comes once the test platform works, before the AWS instances move and before production;
+   the test platform starts without it.
 10. **Backups.** UpCloud daily backups plus a nightly `pg_dump` per customer to Object
     Storage. One restore test before the first move.
 11. **Monorepo.** The plugin repository (arho-qgis-plugin) is merged into this one early:
@@ -90,7 +92,7 @@ the test platform works; task 13 moves them and destroys every AWS deployment.
 | 08 Plugin sign-in and API address | [#661](https://github.com/GispoCoding/arho/issues/661) | 04, 05, 07 | after 07 |
 | 09 Test platform on UpCloud | [#662](https://github.com/GispoCoding/arho/issues/662) | 02, 03, 06, 07 | after 07 |
 | 10 Access: WireGuard and IP allow lists | [#663](https://github.com/GispoCoding/arho/issues/663) | 02, 09 | with 09 |
-| 11 Monitoring and alerts | [#664](https://github.com/GispoCoding/arho/issues/664) | 09 | with 09 |
+| 11 Monitoring and alerts | [#664](https://github.com/GispoCoding/arho/issues/664) | 09 | after 09 works |
 | 12 X-Road FI-TEST server | [#665](https://github.com/GispoCoding/arho/issues/665) | 01, 02, 10 | when DVV allows |
 | 13 Move the AWS instances, retire AWS | [#666](https://github.com/GispoCoding/arho/issues/666) | 08, 09, 10, 11 | after 09 to 11 |
 | 14 Production platform | [#667](https://github.com/GispoCoding/arho/issues/667) | 08, 09, 10, 11; 01 and 12 for the FI applications | gateway now, platform after 09 to 11 |
