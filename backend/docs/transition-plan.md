@@ -16,10 +16,10 @@ or on another cloud.
 2. **AWS is retired.** `main` drops the Lambda code. An `aws` branch takes hotfixes for the AWS
    instances until they have moved. Some AWS instances move (test data only), the rest are
    deleted. No production data moves.
-3. **Application.** Plain containers, run with Docker Compose on UpCloud Cloud Servers: an API
-   container and management containers. The API container answers every request directly and
-   runs it as a background job in its own process pool only when the client asks for one;
-   there is no separate job worker ([ADR 0006](adr/0006-jobs-in-the-api-container.md)).
+3. **Application.** Plain containers, run with Docker Compose on UpCloud Cloud Servers with
+   Ubuntu 26.04 LTS: an API container and management containers. The API container answers
+   every request directly and runs it as a background job in its own process pool only when
+   the client asks for one; there is no separate job worker ([ADR 0006](adr/0006-jobs-in-the-api-container.md)).
    The management containers run migrations and code list loads from the command line only,
    with no API ([ADR 0005](adr/0005-database-credentials-per-tenant.md)). No Kubernetes.
    Images are public in GitHub Container Registry, built and signed by GitHub Actions, and
@@ -42,9 +42,9 @@ or on another cloud.
    then logs in to the tenant's cluster as the user, and runs the whole action as that user
    ([ADR 0004](adr/0004-api-sign-in.md),
    [ADR 0005](adr/0005-database-credentials-per-tenant.md)).
-6. **X-Road.** One shared security server per environment, host install on an Ubuntu 24.04
-   Cloud Server. We are the intermediary; each customer is its own member with its own
-   subsystem and signing certificate. FI-TEST first, FI when the first customer goes live.
+6. **X-Road.** One shared security server per environment. Whether it is a host install on a
+   Cloud Server or a container, and on which OS, is still open. We are the intermediary; each
+   customer is its own member with its own subsystem and signing certificate. FI-TEST first, FI when the first customer goes live.
 7. **Access.** Chosen per customer with its IT department. We build the IP allow list and a
    WireGuard relay first. Site-to-site VPN (UpCloud VPN Gateway) is an option once a
    customer's preference is known. An SSH tunnel is a further option, at least for our own
@@ -114,6 +114,7 @@ the test platform works; task 13 moves them and destroys every AWS deployment.
 | Can a QGIS user reach another tenant's cluster directly, without the API and its tenant secret? ([ADR 0004](adr/0004-api-sign-in.md)) | Task 04 (#695), task 03 |
 | Do stored QGIS projects hold the database host name? | One project check |
 | What do the platforms cost per month, with a cluster per customer? | Us, from UpCloud prices |
+| Does the X-Road security server run as a host install or a container, and on which OS? | Task 12 (#665) |
 
 ## Risks
 

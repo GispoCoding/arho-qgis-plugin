@@ -74,8 +74,11 @@ so the migrations and grants are the same for all tenants, and a random password
 each.
 
 SU never reaches the server. The setup runs from the operator's machine: `make setup-db
-tenant=<id>` runs the existing `setup_db` of db_manager in its image, against the tenant's
-cluster over WireGuard, with SU from the local sops file. Other work that needs SU is done by
+tenant=<id>`, in this repository's `backend/new_infra/Makefile`, runs the existing `setup_db`
+of db_manager in its image, against the tenant's cluster over WireGuard, with SU from the
+local sops file. Because it runs as SU, it requires the checkout to be the commit of the
+platform's release, with no local changes (`check-release.sh`,
+[0007](0007-deploy-process.md)). Other work that needs SU is done by
 hand in the database, without scripts. A migration that would need SU fails until someone does
 that step by hand.
 
@@ -90,14 +93,18 @@ The management code keeps its current images: db_manager, koodistot_loader and m
 each on a standard Python base image (#702), all tagged with the same release version as the
 API image so that the migrations match the code. The command line around them is Make targets
 that run these images, not a new tool, and all logic in them stays in Python, never in
-Ansible.
+Ansible. On the server the targets are in the `Makefile` that ships in each release, so they
+always match its images, and only DBA operations are there; the targets that need SU or the
+unrendered registry are in `backend/new_infra/Makefile` and run from the operator's machine
+([0007](0007-deploy-process.md), "Operations on the server").
 
 - The management services are in a Docker Compose profile `management`, so `docker compose up`
   starts only the API and the proxy. They run only as `docker compose run --rm`, and exit.
 - Migrations run on each deploy, for every tenant, started by the deploy agent
   ([0007](0007-deploy-process.md)).
-- Code list loads run from a cron job that Ansible installs, wrapped in `flock` so that a slow
-  run never overlaps the next one.
+- Code list loads run nightly from a cron job that Ansible installs. A run never overlaps the
+  next one, and there is no lock against a deploy: a load that meets a deploy's migration
+  makes one of them wait or fail, and a failure alerts and is run again.
 - They offer no API.
 
 On a healthy server only the API image runs. Monitoring alerts when a management container has
