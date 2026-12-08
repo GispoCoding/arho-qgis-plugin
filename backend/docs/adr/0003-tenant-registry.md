@@ -68,26 +68,31 @@ of the API image has two commands, run in the existing image as
   enough because the secrets are random 256-bit tokens, not passwords. It refuses an enabled
   tenant without an address.
 
-Make targets in arho-deploy wrap them (`make registry-check`, `make registry-render`) and run
-the image of the release being deployed, so the model always matches the API that reads the
-file. The pre-commit hook in arho-deploy runs the check. The deploy runs the render, and
-Ansible copies its output to the server as a Docker Compose secret
-(`/run/secrets/tenants.yaml`), readable only by the container user. All logic is in Python;
-Ansible only calls the targets and copies files. CI holds no sops key and only checks that the
-file is encrypted.
+Make targets in this repository's `backend/new_infra/Makefile` wrap them
+(`make registry-check`, `make registry-render`). They run only on the operator's machine,
+take the path of an arho-deploy working copy, and run the API image built from the local
+checkout. They change nothing remote, so they run from any checkout, also with modified code.
+The render that reaches the server is run by Ansible, which requires the checkout to be the
+commit of the release that the platform runs ([0007](0007-deploy-process.md), "Ansible"), so
+the model that checks the file is the one that reads it.
+arho-deploy holds no Make targets: its pre-commit hook calls the check here. Ansible runs the render and copies its output to the server as a
+Docker Compose secret (`/run/secrets/tenants.yaml`), readable only by the container user. All
+logic is in Python; Ansible only calls the targets and copies files. CI holds no sops key and
+only checks that the file is encrypted.
 
 The API reads the file at startup and refuses to start if it does not parse. A change to the
-registry is a deploy, which switches the API container while the old one finishes its jobs
-([0006](0006-jobs-in-the-api-container.md), [0007](0007-deploy-process.md)). There is no hot
-reload.
+registry takes an Ansible run, which switches the API container with `make restart-api` while
+the old one finishes its jobs ([0006](0006-jobs-in-the-api-container.md),
+[0007](0007-deploy-process.md)). There is no hot reload.
 
 No endpoint ever returns registry contents. The registry is used on the server only, after
 the caller has passed both checks of [0004](0004-api-sign-in.md).
 
 ## Terraform
 
-A Make target extracts the tenant ids and the cluster fields from the decrypted registry and
-passes them to Terraform as `TF_VAR_tenants`, next to the existing variable file. Terraform
+A Make target in `backend/new_infra/Makefile` extracts the tenant ids and the cluster fields
+from the decrypted registry and passes them to Terraform as `TF_VAR_tenants`, next to the
+existing variable file. Terraform
 creates one managed PostgreSQL cluster per tenant with `for_each`. No other field, and no
 secret, reaches Terraform or its state.
 
@@ -100,10 +105,14 @@ and its data. Two guards stop that:
   Task 03 (#656) tests that a protected cluster cannot be destroyed.
 - The Make target refuses to apply a plan that destroys any cluster, unless a flag is given.
 
+`make tf-apply` changes real infrastructure, so like Ansible it requires the checkout to be
+the platform's release (`check-release.sh`, [0007](0007-deploy-process.md)). `make tf-plan`
+runs from any checkout.
+
 ## Onboarding a tenant
 
-An operator does this by hand, from their own machine, in a local arho-deploy working copy.
-Nothing is pushed until the tenant works.
+An operator does this by hand, from their own machine, in a local arho-deploy working copy,
+with the Make targets of this repository. Nothing is pushed until the tenant works.
 
 1. Pull current `main`. With `sops edit tenants.<env>.yaml`, add the tenant: id, display name,
    cluster fields, a tenant secret from `openssl rand -base64 32`, and the `xroad` block if
@@ -115,9 +124,10 @@ Nothing is pushed until the tenant works.
    ([0005](0005-database-credentials-per-tenant.md)).
 4. `make setup-db tenant=<id>` over WireGuard. It creates the DBA role, the database and
    PostGIS, which proves that SU, DBA and the address are right.
-5. Deploy: the registry is rendered and checked against `tofu output`, the tenant database is
-   migrated as DBA, and the API restarts. Check that the API answers for the new tenant with
-   a test login.
+5. Run Ansible: the registry is rendered and checked against `tofu output` and copied to the
+   server, the tenant database is migrated as DBA with `make migrate tenant=<id>`, and the
+   API is switched with `make restart-api` ([0007](0007-deploy-process.md)). Finally, Ansible
+   should check that the API answers for the new tenant with a test login.
 6. Commit, push and merge into `main`.
 7. As SU, create the personal logins of the Gispo staff; as DBA, create the admin logins the
    customer asks for ([0008](0008-who-adds-database-users.md)).
@@ -125,17 +135,18 @@ Nothing is pushed until the tenant works.
    Whoever manages the tenant's users, the customer's admins or we, creates the users and
    grants `arho_finalize`.
 
-`make tf-apply` and the deploy accept uncommitted changes, but refuse to run when the local
-branch is behind `origin/main`, so that a local deploy never rolls back a colleague's merge.
-While the new tenant exists only locally, a colleague who applies from `main` gets a plan
-that would destroy its cluster, which the guards above refuse; a colleague who deploys from
-`main` drops the tenant from the API until the merge, which does no harm before the hand-off.
+`make tf-apply` and the Ansible run accept uncommitted changes in the arho-deploy working
+copy, but refuse to run when its local branch is behind `origin/main`, so that a local run
+never rolls back a colleague's merge. While the new tenant exists only locally, a colleague who applies from `main` gets a
+plan that would destroy its cluster, which the guards above refuse; a colleague who runs
+Ansible from `main` drops the tenant from the API until the merge, which does no harm before
+the hand-off.
 If the operator's machine is lost midway, SU can be read again from `tofu output`, DBA reset
 with it, and the steps repeated from step 3.
 
 ## Offboarding a tenant
 
-1. Set `enabled: false` and deploy, so the API refuses the tenant.
+1. Set `enabled: false` and run Ansible, so the API refuses the tenant.
 2. Take a final `pg_dump` to Object Storage ([transition plan](../transition-plan.md) decision 10) and agree its retention
    with the customer.
 3. Set `termination_protection: false` and apply.
@@ -143,11 +154,11 @@ with it, and the steps repeated from step 3.
 
 ## Consequences
 
-- Adding a tenant needs a Terraform apply and a deploy. With tens of tenants this is
+- Adding a tenant needs a Terraform apply and an Ansible run. With tens of tenants this is
   acceptable; a platform database or OpenBao can replace the file later without changing what
   the API reads.
 - The address exists in two places, the registry and the Terraform state. The check against
-  `tofu output` at deploy keeps them in step.
+  `tofu output` at each Ansible run keeps them in step.
 - The registry and the SYKE secrets sit on the platform server, so a compromise of that server
   exposes every tenant's X-Road and SYKE credentials. Only the tenant secrets are protected by
   hashing.
