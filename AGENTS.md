@@ -50,4 +50,5 @@ Change both sides of a contract in the same pull request.
 - Name the branch `feature/<name>`, `fix/<name>` or `chore/<name>`. The prefix gives the
   pull request its required changelog label (README, "Pull request labels"); a branch
   without one needs the label by hand.
-- Merge with a merge commit or a rebase when the history of the commits matters.
+- `main` requires a linear history, so a pull request merges by rebase or squash, never
+  with a merge commit. Rebase when the history of the commits matters.
