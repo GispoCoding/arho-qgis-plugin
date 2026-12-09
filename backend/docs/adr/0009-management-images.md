@@ -145,9 +145,10 @@ traceback. `test_services.py` runs each image once through `docker compose run -
 
 - #700: the `aws` branch is cut before #702 merges.
 - #702, with the tenant-less command line of #705 and the three services of #708: the
-  `services/` copies, the image, the command line with credentials from environment
-  variables, the hardening, the dev Compose services and Make targets, the tests, and the
-  removal of `make build-lambda`.
+  `services/` copies; `database/db_helper.py` without the Secrets Manager code; the image;
+  the command line (`setup_db`, the Lambda's `create_db`, is the one command that reads the
+  SU login); the hardening; the dev Compose services and Make targets; the tests, with the
+  live MML test behind a skip marker; and the removal of `make build-lambda`.
 - #705: `migrate_db` as [0007](0007-deploy-process.md) describes it: upgrade to head by
   default, a warning and no change on a revision the release does not know, `--version` to
   downgrade.
@@ -160,7 +161,9 @@ traceback. `test_services.py` runs each image once through `docker compose run -
 - #711: the tenant argument; every tenant with an address, enabled or not; the checks before
   any tenant is touched; the management services mount the rendered registry and `db-admin`;
   the text of [0005](0005-database-credentials-per-tenant.md) ("Management containers").
-- #703: the API image, as UID 10002 and without `db-admin`; `backend/lambdas/` leaves mypy.
+- #703: ryhti_client as a web service instead of the API Gateway event handler, with the
+  same actions and responses and a health endpoint: the new server code. Its image runs as
+  UID 10002, without `db-admin`; `backend/lambdas/` leaves mypy.
 - #708: ryhti_client in development and tests, once #703 replaces its Lambda container.
 - #718: the nightly code list load from cron.
 - #738: `backend/lambdas/` and `backend/infra/` are deleted when AWS is retired.
