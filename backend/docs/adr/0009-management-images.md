@@ -31,8 +31,8 @@ created and migrated.
   image on glibc, so the same wheels install. What goes away is the Lambda runtime: the
   handler entry point, the runtime interface emulator on port 8080, and the preinstalled
   boto3.
-- No boto3. The services read no AWS service; `database/db_helper.py` imports boto3 only in
-  its Secrets Manager branch, which only the Lambda copies use.
+- No boto3. The services read no AWS service, and `database/db_helper.py` has no AWS
+  Secrets Manager code: it stays only on the `aws` branch.
 - `WORKDIR /app`, `PYTHONDONTWRITEBYTECODE=1`.
 - A fixed non-root user, UID 10001.
 
