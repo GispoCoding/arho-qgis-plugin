@@ -1,13 +1,13 @@
 from __future__ import annotations
 
+import argparse
 import io
-import json
 import logging
 import os
 import tempfile
 import time
 import zipfile
-from typing import TYPE_CHECKING, Any, ClassVar, TypedDict, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from xml.etree import ElementTree
 
 import pygml
@@ -29,6 +29,8 @@ from database.db_helper import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from shapely import Polygon
 
 """
@@ -41,11 +43,6 @@ LOGGER = logging.getLogger()
 user_credentials = get_user_credentials(
     DbUser.DBA
 )  # Get DB credentials once at cold start.
-
-
-class Response(TypedDict):
-    statusCode: int
-    body: str
 
 
 def gml_polygons_to_multipolygon(gml_polygons: list[str]) -> MultiPolygon:
@@ -232,9 +229,8 @@ class MMLLoader:
         return msg
 
 
-def handler(event, _) -> Response:
-    """Handler which is called when accessing the endpoint."""
-    response: Response = {"statusCode": 200, "body": json.dumps("")}
+def load_geometries() -> None:
+    """Load the geometries of the regions and municipalities into the main database."""
     api_key = get_secret("MML_APIKEY")
 
     connection_params = get_connection_parameters(
@@ -245,6 +241,16 @@ def handler(event, _) -> Response:
     geoms = loader.get_geometries()
 
     LOGGER.info("Saving objects...")
-    msg = loader.save_geometries(geoms)
-    response["body"] = json.dumps(msg)
-    return response
+    loader.save_geometries(geoms)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="mml_loader",
+        description="Load the geometries of the regions and municipalities from MML "
+        "into the main database.",
+    )
+    parser.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO)
+    load_geometries()

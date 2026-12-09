@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+import argparse
 import inspect
-import json
 import logging
 import os
-from typing import TYPE_CHECKING, Any, ClassVar, TypedDict
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import requests
 from sqlalchemy import create_engine
@@ -20,6 +20,8 @@ from database.db_helper import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from database.base import DbId
 
 """
@@ -35,18 +37,6 @@ user_credentials = get_user_credentials(
 
 type CodeDict = dict[str, Any]
 type CodeValue = str
-
-
-class Response(TypedDict):
-    statusCode: int
-    body: str
-
-
-class Event(TypedDict, total=False):
-    """Supports creating codes both online and from local code classes."""
-
-    suomifi_codes: bool | None
-    local_codes: bool | None
 
 
 def iso_639_two_to_three_letter(language_dict: dict[str, str]) -> dict[str, str]:
@@ -259,8 +249,7 @@ class KoodistotLoader:
             self.update_remote_children_of_local_parents(
                 instance, incoming["child_values"], session
             )
-            print("instance now has children")
-            print(instance.children)
+            LOGGER.debug("Instance now has children %s", instance.children)
         return instance
 
     def save_objects(self, objects: dict[type[codes.CodeBase], dict[str, dict]]) -> str:
@@ -294,12 +283,10 @@ class KoodistotLoader:
         return msg
 
 
-def handler(event: Event, _) -> Response:
-    """Handler which is called when accessing the endpoint."""
-    response: Response = {"statusCode": 200, "body": json.dumps("")}
-    load_suomifi_codes = event.get("suomifi_codes", True)
-    load_local_codes = event.get("local_codes", True)
-
+def load_codes(
+    *, load_suomifi_codes: bool = True, load_local_codes: bool = True
+) -> None:
+    """Load the code lists into the main database."""
     connection_params = get_connection_parameters(
         user_credentials, os.environ["DB_MAIN_NAME"]
     )
@@ -313,6 +300,28 @@ def handler(event: Event, _) -> Response:
     objects = loader.get_objects()
 
     LOGGER.info("Saving objects...")
-    msg = loader.save_objects(objects)
-    response["body"] = json.dumps(msg)
-    return response
+    loader.save_objects(objects)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="koodistot_loader",
+        description="Load the code lists into the main database.",
+    )
+    parser.add_argument(
+        "--no-suomifi-codes",
+        action="store_true",
+        help="skip the code lists of koodistot.suomi.fi",
+    )
+    parser.add_argument(
+        "--no-local-codes", action="store_true", help="skip the local code lists"
+    )
+    args = parser.parse_args(argv)
+    if args.no_suomifi_codes and args.no_local_codes:
+        parser.error("--no-suomifi-codes and --no-local-codes leave nothing to load")
+
+    logging.basicConfig(level=logging.INFO)
+    load_codes(
+        load_suomifi_codes=not args.no_suomifi_codes,
+        load_local_codes=not args.no_local_codes,
+    )

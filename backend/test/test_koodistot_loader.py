@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
+from unittest.mock import Mock
 
 import psycopg
 import pytest
@@ -12,6 +13,7 @@ from psycopg import sql
 from sqlalchemy import Table
 
 from database import codes
+from services.koodistot_loader import koodistot_loader
 from services.koodistot_loader.koodistot_loader import (
     CodeDict,
     CodeValue,
@@ -813,3 +815,23 @@ def test_save_changed_objects(
     loader = KoodistotLoader(dba_connection_string, api_url="http://mock.url")
     loader.save_objects(changed_custom_koodistot_data)
     assert_changed_data_is_imported(main_db_params)
+
+
+@pytest.fixture
+def load_codes(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    mock = Mock()
+    monkeypatch.setattr(koodistot_loader, "load_codes", mock)
+    return mock
+
+
+@pytest.mark.parametrize(
+    "argv", [["--no-suomifi-codes", "--no-local-codes"], ["--local-codes"]]
+)
+def test_command_with_nothing_to_load_or_an_unknown_option_exits_with_2(
+    load_codes: Mock, argv: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        koodistot_loader.main(argv)
+
+    assert exit_info.value.code == 2
+    load_codes.assert_not_called()

@@ -225,7 +225,9 @@ def setup_db() -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="db_manager")
+    parser = argparse.ArgumentParser(
+        prog="db_manager", description="Set up and migrate the main database."
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("setup_db", help="create the DBA user and the main database")
     migrate = commands.add_parser("migrate_db", help="migrate the main database")
