@@ -404,7 +404,7 @@ type_of_verbal_regulation_association_valid = PGView(
 # The anchor is the level 1 codes and the recursive step walks down through
 # parent_id, so the level 1 code is one join instead of a walk up the chain for
 # every row. level is imported from the RYTJ hierarchyLevel field, see
-# lambdas/koodistot_loader/koodistot_loader.py.
+# services/koodistot_loader/koodistot_loader.py.
 PLAN_TYPE_ROOT_CTE = dedent(
     """\
     with recursive plan_type_root as (

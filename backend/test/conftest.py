@@ -31,7 +31,7 @@ from database.db_helper import (
     get_user_credentials,
 )
 from database.enums import AttributeValueDataType
-from lambdas.db_manager import db_manager
+from services.db_manager import db_manager
 
 if TYPE_CHECKING:
     from geoalchemy2 import WKBElement

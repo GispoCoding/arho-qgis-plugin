@@ -13,7 +13,7 @@ from database.db_helper import UserCredentials
 from database.models import Base
 from database.valid_views import valid_views
 from database.views import views
-from lambdas.db_manager import db_manager
+from services.db_manager import db_manager
 
 if TYPE_CHECKING:
     from alembic.config import Config
