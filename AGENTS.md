@@ -3,8 +3,8 @@
 Monorepo of ARHO, a land use planning system for the Finnish Ryhti data model.
 
 - `plugin/`: the QGIS plugin `arho_feature_template`. Read `plugin/AGENTS.md` before work there.
-- `backend/`: the PostGIS database, the AWS lambdas and the Terraform. Read
-  `backend/AGENTS.md` before work there.
+- `backend/`: the PostGIS database, the management services, the `ryhti_client` lambda and
+  the Terraform. Read `backend/AGENTS.md` before work there.
 - `web/`: the website with the user manual of the plugin, built with Zensical. Read
   `web/AGENTS.md` before work there.
 - `docs/`: documents about all parts. `docs/development.md` has the setup for
