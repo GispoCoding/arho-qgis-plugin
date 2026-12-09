@@ -16,7 +16,7 @@ The code moves to `backend/services/<name>/`, with the same files as in `backend
 The `aws` branch is cut from `main` before the services replace the lambdas in
 development and tests. From then on AWS work happens only on `aws`. The copies in
 `backend/lambdas/` (and `backend/infra/`) stay on `main` for reference only: they are not
-built, deployed or tested, and they are deleted when AWS is retired (task 13, #666).
+built, deployed or tested, and they are deleted when AWS is retired (#738).
 `make build-lambda` is removed, so an AWS deploy from `main` fails instead of pushing images
 that are not Lambda images.
 
@@ -64,7 +64,7 @@ The server Make targets of [0007](0007-deploy-process.md) (`make migrate`,
 ## Tenants, credentials and the registry
 
 The management commands take an optional tenant; without one they work on every tenant
-(#705). They find the tenants and their addresses in the tenant registry, and their logins in
+(#711). They find the tenants and their addresses in the tenant registry, and their logins in
 a credential file:
 
 - `db-admin.<env>.yaml`: per `tenant_id`, the DBA `user` and `password`. Ansible places it on
@@ -138,34 +138,35 @@ traceback. `test_services.py` runs each image once through `docker compose run -
 
 ## Implementation
 
-- #702, with the tenant-less command line of #705 and the parts of #708 that cover these
-  three services: the `aws` branch is cut before the merge; the `services/` copies, the
-  image, the command line with credentials from environment variables, the hardening, the
-  dev Compose services and Make targets, the tests, and the removal of `make build-lambda`.
-- #705: the tenant argument; every tenant command checks the registry and `db-admin` before
-  it touches a tenant; every tenant with an address, enabled or not, is migrated and loaded;
-  `migrate_db` as [0007](0007-deploy-process.md) describes it (upgrade to head by default, a
-  warning and no change on an unknown revision, `--version` to downgrade); the changes to the
-  text of [0003](0003-tenant-registry.md) (onboarding step 3) and
-  [0005](0005-database-credentials-per-tenant.md).
+- #700: the `aws` branch is cut before #702 merges.
+- #702, with the tenant-less command line of #705 and the three services of #708: the
+  `services/` copies, the image, the command line with credentials from environment
+  variables, the hardening, the dev Compose services and Make targets, the tests, and the
+  removal of `make build-lambda`.
+- #705: `migrate_db` as [0007](0007-deploy-process.md) describes it: upgrade to head by
+  default, a warning and no change on a revision the release does not know, `--version` to
+  downgrade.
 - #707: Docker secret files instead of environment variables; `db-admin.<env>.yaml` and
   `db-su.<env>.yaml`; the maintenance database name as a setting; the secret files owned by
-  the container's UID, mode `0400`.
-- #660: the registry and credential models in `services/tenants/`; `check_registry` and
-  `render_registry` on db_manager; the management services mount the rendered registry and
-  `db-admin`; the changes to the text of [0003](0003-tenant-registry.md).
-- #703: the API image, as UID 10002 and without `db-admin`; the ryhti_client Lambda container
-  leaves development and tests; `backend/lambdas/` leaves mypy.
+  the container's UID, mode `0400`; the text of [0005](0005-database-credentials-per-tenant.md)
+  ("Admin accounts") and step 3 of the onboarding in [0003](0003-tenant-registry.md).
+- #709: the registry model in `services/tenants/`; `check_registry` and `render_registry` on
+  db_manager; the text of [0003](0003-tenant-registry.md) ("Code"). Before #711.
+- #711: the tenant argument; every tenant with an address, enabled or not; the checks before
+  any tenant is touched; the management services mount the rendered registry and `db-admin`;
+  the text of [0005](0005-database-credentials-per-tenant.md) ("Management containers").
+- #703: the API image, as UID 10002 and without `db-admin`; `backend/lambdas/` leaves mypy.
+- #708: ryhti_client in development and tests, once #703 replaces its Lambda container.
 - #718: the nightly code list load from cron.
-- #666: `backend/lambdas/` and `backend/infra/` are deleted when AWS is retired.
+- #738: `backend/lambdas/` and `backend/infra/` are deleted when AWS is retired.
 
 ## Consequences
 
 - The images are smaller and have no AWS code: the plain base image is about 200 MB, while
   the Lambda runtime alone took 510 MB of each Lambda image.
 - `main` cannot deploy to AWS. A fix for an AWS instance is made on `aws`.
-- The registry model, the credential files and the command checks come in #705, #707 and
-  #660; until then the commands read one database from environment variables, as the lambdas
+- The registry model, the credential files and the command checks come in #707, #709 and
+  #711; until then the commands read one database from environment variables, as the lambdas
   did.
 - A management container that is compromised gets the registry's SYKE and X-Road
   credentials as well as DBA.
