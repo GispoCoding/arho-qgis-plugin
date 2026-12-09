@@ -102,6 +102,13 @@ def docker_compose_file(pytestconfig: pytest.Config):
     return [str(f) for f in compose_files]
 
 
+@pytest.fixture(scope="session")
+def docker_setup() -> list[str]:
+    # `up` neither builds nor starts the management services, which are in a profile.
+    # The tests run them with `docker compose run` (run_management in test_services).
+    return ["--profile management build", "up --build --wait"]
+
+
 if os.environ.get("MANAGE_DOCKER", USE_DOCKER):
 
     @pytest.fixture(scope="session", autouse=True)

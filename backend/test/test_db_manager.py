@@ -1,53 +1,16 @@
 """The db_manager command line.
 
-The server has the DBA login but never the SU login (ADR 0005), so migrate_db
-must work without SU, and setup_db must stop before it touches a database.
-The login tests run python -m services.db_manager in a subprocess, because the
-tests import db_manager once, with both logins set.
+The image runs of setup_db and migrate_db, with and without the SU login, are in
+test_services.py.
 """
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
-from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
 from services.db_manager import db_manager
-
-BACKEND_DIR = Path(__file__).parents[1]
-
-
-def run_db_manager(*args: str) -> subprocess.CompletedProcess[str]:
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if key not in {"SU_USER", "SU_USER_PW"}
-    }
-    return subprocess.run(  # noqa: S603  # a fixed command, no outside input
-        [sys.executable, "-m", "services.db_manager", *args],
-        cwd=BACKEND_DIR,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-
-def test_migrate_db_needs_only_the_dba_login() -> None:
-    result = run_db_manager("migrate_db")
-
-    assert result.returncode == 0, result.stderr
-
-
-def test_setup_db_fails_without_the_su_login() -> None:
-    result = run_db_manager("setup_db")
-
-    assert result.returncode != 0
-    assert "Credentials for user DbUser.SU are not set" in result.stderr
 
 
 @pytest.fixture

@@ -1,0 +1,18 @@
+# Settings shared by the management services of docker-compose.dev.yml, which extend this
+# service. They run one command and exit, with `docker compose run --rm <service> <args>`
+# (ADR 0009); `docker compose up` does not start them.
+services:
+  management:
+    profiles:
+      - management
+    # Compose reads .env only for ${...} in its files: this puts the values into the
+    # container.
+    env_file:
+      - .env
+    depends_on:
+      - db
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true

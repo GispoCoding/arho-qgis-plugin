@@ -4,6 +4,8 @@ import base64
 import gzip
 import inspect
 import json
+import os
+import subprocess
 import uuid
 from datetime import date
 from http import HTTPStatus
@@ -33,26 +35,46 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture(scope="module")
-def db_manager_url(docker_ip: str | Any, docker_services: Services) -> str:
-    port = docker_services.port_for("db_manager", 8080)
-    return f"http://{docker_ip}:{port}/2015-03-31/functions/function/invocations"
+def run_management(
+    docker_compose_command: str,
+    docker_compose_file: list[str],
+    docker_compose_project_name: str,
+    docker_services: Services,
+) -> Callable[..., str]:
+    """Run a management service once, as `docker compose run --rm` (ADR 0009).
 
+    Returns the output. Fails the test if the exit code is not exit_code.
+    """
+    compose = [
+        *docker_compose_command.split(),
+        *(f"--file={file}" for file in docker_compose_file),
+        f"--project-name={docker_compose_project_name}",
+    ]
 
-@pytest.fixture(scope="module")
-def koodistot_loader_url(docker_ip: str | Any, docker_services: Services) -> str:
-    port = docker_services.port_for("koodistot_loader", 8080)
-    return f"http://{docker_ip}:{port}/2015-03-31/functions/function/invocations"
+    def _run(
+        service: str, *args: str, without_su_login: bool = False, exit_code: int = 0
+    ) -> str:
+        # The server has the DBA login but never the SU login (ADR 0005). An empty
+        # variable counts as missing.
+        env_options = (
+            ["--env=SU_USER=", "--env=SU_USER_PW="] if without_su_login else []
+        )
+        result = subprocess.run(  # noqa: S603  # a fixed command, no outside input
+            [*compose, "run", "--rm", *env_options, service, *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        output = result.stdout + result.stderr
+        assert result.returncode == exit_code, output
+        return output
+
+    return _run
 
 
 @pytest.fixture(scope="module")
 def ryhti_client_url(docker_ip: str | Any, docker_services: Services) -> str:
     port = docker_services.port_for("ryhti_client", 8080)
-    return f"http://{docker_ip}:{port}/2015-03-31/functions/function/invocations"
-
-
-@pytest.fixture(scope="module")
-def mml_loader_url(docker_ip: str | Any, docker_services: Services) -> str:
-    port = docker_services.port_for("mml_loader", 8080)
     return f"http://{docker_ip}:{port}/2015-03-31/functions/function/invocations"
 
 
@@ -108,27 +130,68 @@ def upload_plan_file(
 
 
 @pytest.fixture
-def populate_koodistot(koodistot_loader_url: str) -> None:
-    payload: dict[str, bool] = {}
-    r = requests.post(koodistot_loader_url, data=json.dumps(payload))
-    data = r.json()
-    assert data["statusCode"] == 200, data["body"]
+def populate_koodistot(run_management: Callable[..., str]) -> None:
+    run_management("koodistot_loader")
 
 
 @pytest.fixture
-def populate_suomifi_koodistot(koodistot_loader_url: str) -> None:
-    payload: dict[str, bool] = {"local_codes": False}
-    r = requests.post(koodistot_loader_url, data=json.dumps(payload))
-    data = r.json()
-    assert data["statusCode"] == 200, data["body"]
+def populate_suomifi_koodistot(run_management: Callable[..., str]) -> None:
+    run_management("koodistot_loader", "--no-local-codes")
 
 
 @pytest.fixture
-def populate_local_koodistot(koodistot_loader_url: str) -> None:
-    payload: dict[str, bool] = {"suomifi_codes": False}
-    r = requests.post(koodistot_loader_url, data=json.dumps(payload))
-    data = r.json()
-    assert data["statusCode"] == 200, data["body"]
+def populate_local_koodistot(run_management: Callable[..., str]) -> None:
+    run_management("koodistot_loader", "--no-suomifi-codes")
+
+
+def test_db_manager_migrates_with_only_the_dba_login(
+    run_management: Callable[..., str],
+    main_db_params: ConnectionParameters,
+    current_head_version_id: str | None,
+) -> None:
+    """setup_db and migrate_db run on the session database, which is already at head.
+
+    Roles are cluster-wide and the migrations create them without IF NOT EXISTS, so a
+    second database cannot be migrated on the same server. The session fixture
+    migrates from empty in-process.
+    """
+    run_management("db_manager", "setup_db")
+    run_management("db_manager", "migrate_db", without_su_login=True)
+
+    with psycopg.connect(**main_db_params) as conn:
+        version = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+    assert version == (current_head_version_id,)
+
+
+def test_db_manager_setup_db_fails_without_the_su_login(
+    run_management: Callable[..., str],
+) -> None:
+    output = run_management(
+        "db_manager", "setup_db", without_su_login=True, exit_code=1
+    )
+
+    assert "Credentials for user DbUser.SU are not set" in output
+
+
+@pytest.mark.skip(
+    reason="Starts a job in the live MML API. Remove this marker to run it."
+)
+@pytest.mark.skipif(not os.environ.get("MML_APIKEY"), reason="MML_APIKEY is not set")
+def test_mml_loader_loads_the_geometries(
+    populate_koodistot: None,
+    run_management: Callable[..., str],
+    main_db_params: ConnectionParameters,
+) -> None:
+    """Load the boundaries from the live MML API."""
+    run_management("mml_loader")
+
+    with psycopg.connect(**main_db_params) as conn:
+        for table in ("municipality", "administrative_region"):
+            row = conn.execute(
+                f"SELECT count(*) FROM codes.{table} WHERE geom IS NOT NULL"  # noqa: S608
+            ).fetchone()
+            assert row is not None
+            assert row[0] > 0, table
 
 
 def test_populate_koodistot(
