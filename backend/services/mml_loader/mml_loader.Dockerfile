@@ -1,14 +1,19 @@
-FROM public.ecr.aws/lambda/python:3.13
+# Management image (ADR 0009). Build from backend/:
+#   docker build -f services/mml_loader/mml_loader.Dockerfile .
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+
+ENV PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
 
 # Install Python dependencies
-COPY lambdas/mml_loader/requirements.txt ${LAMBDA_TASK_ROOT}
-RUN pip install -r requirements.txt
-
-# Copy function code
-COPY lambdas/mml_loader/mml_loader.py ${LAMBDA_TASK_ROOT}
+COPY services/mml_loader/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
 
 # Copy database python package
-COPY database ${LAMBDA_TASK_ROOT}/database
+COPY database database
 
+# Copy service code
+COPY services/mml_loader mml_loader
 
-CMD [ "mml_loader.handler" ]
+USER 10001:10001
+ENTRYPOINT ["python", "-m", "mml_loader"]
