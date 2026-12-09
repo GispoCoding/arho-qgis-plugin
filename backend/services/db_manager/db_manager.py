@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import enum
-import json
+import argparse
 import logging
 import os
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, NotRequired, TypedDict
+from typing import TYPE_CHECKING
 
 import psycopg
 from alembic import command
@@ -17,7 +16,7 @@ from psycopg.sql import SQL, Identifier, Literal
 from database.db_helper import DbUser, get_connection_parameters, get_user_credentials
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Sequence
 
 """
 Hame-ryhti database manager, adapted from Tarmo db_manager.
@@ -26,23 +25,8 @@ Hame-ryhti database manager, adapted from Tarmo db_manager.
 LOGGER = logging.getLogger()
 
 
-class Action(enum.Enum):
-    CREATE_DB = "create_db"
-    MIGRATE_DB = "migrate_db"
-
-
-class Response(TypedDict):
-    statusCode: int
-    body: str
-
-
-class Event(TypedDict):
-    action: str  # EventType
-    version: NotRequired[str | None]  # Alembic revision id
-
-
+# The DBA login is on every server. The SU login is not, so only setup_db reads it.
 dba_user_credentials = get_user_credentials(DbUser.DBA)
-su_user_credentials = get_user_credentials(DbUser.SU)
 
 
 def database_exists(conn: psycopg.Connection, db_name: str) -> bool:
@@ -166,14 +150,14 @@ def configure_db_permissions(conn: psycopg.Connection) -> None:
     LOGGER.info("Configured database permissions.")
 
 
-def install_postgis_extension(conn: psycopg.Connection) -> None:
+def install_postgis_extension(conn: psycopg.Connection, su_username: str) -> None:
     """Install the PostGIS extension to the given database connection.
 
     PostGIS is not a trusted extension, so on RDS only the SU user, which is a
     member of rds_superuser, may create it. The SU user does not own the public
     schema, so it is given CREATE on it for the duration of the install only.
     """
-    su_user = Identifier(su_user_credentials["username"])
+    su_user = Identifier(su_username)
     with as_dba_user(conn):
         conn.execute(
             SQL("GRANT CREATE ON SCHEMA public TO {su_user}").format(su_user=su_user)
@@ -217,7 +201,8 @@ def migrate_db(version: str = "head") -> str:
 
 
 def setup_db() -> None:
-    """Set up the database by creating the dba user and the database."""
+    """Create the DBA user and the main database, and install PostGIS in it."""
+    su_user_credentials = get_user_credentials(DbUser.SU)
     maintenance_db_name = os.environ["DB_MAINTENANCE_NAME"]
     main_db_name = os.environ["DB_MAIN_NAME"]
 
@@ -233,31 +218,22 @@ def setup_db() -> None:
     with psycopg.connect(
         **get_connection_parameters(su_user_credentials, main_db_name)
     ) as su_connection_to_main_db:
-        install_postgis_extension(su_connection_to_main_db)
+        install_postgis_extension(
+            su_connection_to_main_db, su_user_credentials["username"]
+        )
         configure_db_permissions(su_connection_to_main_db)
 
 
-def handler(event: Event, _) -> Response:
-    """Handler which is called when accessing the endpoint."""
-    # if the code fails before returning response, aws lambda will return http 500
-    # with the exception stack trace, as desired.
-    response = Response(statusCode=200, body=json.dumps(""))
-    LOGGER.info(f"Got an event {event}")
-    try:
-        event_type = Action(event["action"])
-    except ValueError:
-        return Response(statusCode=400, body=f"Unknown action {event['action']}.")
-    except KeyError:
-        return Response(statusCode=400, body="Action not defined.")
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="db_manager")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("setup_db", help="create the DBA user and the main database")
+    migrate = commands.add_parser("migrate_db", help="migrate the main database")
+    migrate.add_argument("--version", default="head", help="Alembic revision")
+    args = parser.parse_args(argv)
 
-    msg = None
-    if event_type is Action.CREATE_DB:
+    logging.basicConfig(level=logging.INFO)
+    if args.command == "setup_db":
         setup_db()
-        msg = "Database setup completed."
-    elif event_type is Action.MIGRATE_DB:
-        # Make sure DB is up to date
-        setup_db()
-        version = str(event.get("version", "head"))
-        msg = migrate_db(version)
-    response["body"] = msg or ""
-    return response
+    elif args.command == "migrate_db":
+        migrate_db(args.version)
