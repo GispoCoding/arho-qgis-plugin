@@ -12,6 +12,10 @@ on:
       - "backend/test/**"
       - "backend/requirements*.txt"
       - "backend/pyproject.toml"
+      - "backend/docker-compose*.yml"
+      - "backend/.env.test"
+      - "backend/.env.dev"
+      - "backend/.dockerignore"
       - ".github/workflows/backend-tests.yml"
   push:
     branches:
@@ -24,6 +28,10 @@ on:
       - "backend/test/**"
       - "backend/requirements*.txt"
       - "backend/pyproject.toml"
+      - "backend/docker-compose*.yml"
+      - "backend/.env.test"
+      - "backend/.env.dev"
+      - "backend/.dockerignore"
       - ".github/workflows/backend-tests.yml"
 
 concurrency:
