@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     from database.db_helper import ConnectionParameters
     from database.models import Plan, PlanMatter, RyhtiLifecycleBase
-    from lambdas.koodistot_loader import koodistot_loader
+    from services.koodistot_loader import koodistot_loader
 
 
 @pytest.fixture(scope="module")

@@ -12,7 +12,7 @@ from psycopg import sql
 from sqlalchemy import Table
 
 from database import codes
-from lambdas.koodistot_loader.koodistot_loader import (
+from services.koodistot_loader.koodistot_loader import (
     CodeDict,
     CodeValue,
     KoodistotLoader,
