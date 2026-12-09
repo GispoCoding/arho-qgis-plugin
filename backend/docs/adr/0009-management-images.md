@@ -34,7 +34,7 @@ created and migrated.
 - No boto3. The services read no AWS service, and `database/db_helper.py` has no AWS
   Secrets Manager code: it stays only on the `aws` branch.
 - `WORKDIR /app`, `PYTHONDONTWRITEBYTECODE=1`.
-- A fixed non-root user, UID 10001.
+- A fixed non-root user and group, UID and GID 10001.
 
 ## The command line
 
@@ -125,19 +125,21 @@ No service uses the host's PID, IPC or network namespace, `privileged`, or the D
 ## Development and tests
 
 `docker-compose.dev.yml` runs the three images under their old service names in the
-`management` profile, so `docker compose up` does not start them. The `dev-*` Make targets
-keep their names and use `docker compose run --rm`. The ryhti_client Lambda container stays
-until #703.
+`management` profile, so `docker compose up` does not start them. In development they mount
+their code read-only. The `dev-*` Make targets keep their names and use
+`docker compose run --rm`. The ryhti_client Lambda container stays until #703.
 
 The session fixture migrates the test database in-process, with `setup_db` and `migrate_db`
 of `services.db_manager`, so a failing migration shows as a failing fixture with its
 traceback. `test_services.py` runs each image once through `docker compose run --rm`:
 
-- db_manager creates and migrates a throwaway database, checks that it is at head, and drops
-  it. It uses only the database server, not the session database.
+- db_manager runs `setup_db`, then `migrate_db` without the SU login, on the session
+  database, which is already at head, and checks that it is still at head. `setup_db`
+  without the SU login fails. A throwaway database cannot be migrated on the same server:
+  roles are cluster-wide, and the migrations create them without `IF NOT EXISTS`.
 - koodistot_loader loads the code lists, as the earlier tests did through the Lambda.
-- mml_loader loads the boundaries from the live MML API. The test is skipped without
-  `MML_APIKEY`; CI has the key as a secret.
+- mml_loader loads the boundaries from the live MML API. Each run starts a job at MML, so
+  the test has a skip marker; remove it to run the test locally. It also needs `MML_APIKEY`.
 
 ## Implementation
 
