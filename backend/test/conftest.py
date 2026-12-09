@@ -151,9 +151,8 @@ def hame_database_migrated(
     root_db_params: ConnectionParameters,
     main_db_params: ConnectionParameters,
 ) -> None:
-    event = db_manager.Event(action="migrate_db")
-    response = db_manager.handler(event, None)
-    assert response["statusCode"] == 200, response["body"]
+    db_manager.setup_db()
+    db_manager.migrate_db()
 
 
 def wait_until_responsive(check, timeout, pause, clock=timeit.default_timer) -> None:

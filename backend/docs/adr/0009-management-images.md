@@ -39,21 +39,24 @@ created and migrated.
 ## The command line
 
 The entry point is `python -m <name>`, with arguments parsed by argparse. The commands keep
-the Lambda action names, so the two copies stay easy to compare:
+the Lambda action names, so the two copies stay easy to compare. The one exception is
+`setup_db`, the Lambda's `create_db`: it takes the name of the function and of the operator
+target `make setup-db` ([0005](0005-database-credentials-per-tenant.md)).
 
 ```sh
-db_manager create_db
+db_manager setup_db
 db_manager migrate_db [--version REV]
 koodistot_loader [--no-suomifi-codes] [--no-local-codes]
 mml_loader
 ```
 
 Logs go to stdout and stderr. A failure exits non-zero, so cron and the deploy agent see it.
-Credentials are read inside each command, not when the module is imported.
+The SU login is read only by `setup_db`, so the other commands run without it; the DBA login
+is on every server.
 
-`migrate_db` no longer runs `create_db` first, as the Lambda did. `create_db` needs SU and
+`migrate_db` no longer runs `setup_db` first, as the Lambda did. `setup_db` needs SU and
 `migrate_db` runs as DBA, and SU never reaches the server
-([0005](0005-database-credentials-per-tenant.md)). On an empty database `create_db` comes
+([0005](0005-database-credentials-per-tenant.md)). On an empty database `setup_db` comes
 first.
 
 The server Make targets of [0007](0007-deploy-process.md) (`make migrate`,
@@ -126,7 +129,7 @@ No service uses the host's PID, IPC or network namespace, `privileged`, or the D
 keep their names and use `docker compose run --rm`. The ryhti_client Lambda container stays
 until #703.
 
-The session fixture migrates the test database in-process, with `create_db` and `migrate_db`
+The session fixture migrates the test database in-process, with `setup_db` and `migrate_db`
 of `services.db_manager`, so a failing migration shows as a failing fixture with its
 traceback. `test_services.py` runs each image once through `docker compose run --rm`:
 
