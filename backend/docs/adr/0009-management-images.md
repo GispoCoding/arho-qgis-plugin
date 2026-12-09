@@ -1,0 +1,173 @@
+# Management images: one-off containers on a plain Python image
+
+Decided 2026-12-09. Issue #702. Related: [0003](0003-tenant-registry.md),
+[0005](0005-database-credentials-per-tenant.md), [0007](0007-deploy-process.md).
+
+db_manager, koodistot_loader and mml_loader stay three images, as
+[0005](0005-database-credentials-per-tenant.md) decided. They are management commands run
+from the command line, not functions behind an API: each run is a
+`docker compose run --rm`, which does one job and exits. This ADR decides how the images are
+built and run, which files they read, and how they are tested. ryhti_client is not part of
+it: it becomes the long-running API container in #703.
+
+## Code and the Lambda copies
+
+The code moves to `backend/services/<name>/`, with the same files as in `backend/lambdas/`.
+The `aws` branch is cut from `main` before the services replace the lambdas in
+development and tests. From then on AWS work happens only on `aws`. The copies in
+`backend/lambdas/` (and `backend/infra/`) stay on `main` for reference only: they are not
+built, deployed or tested, and they are deleted when AWS is retired (task 13, #666).
+`make build-lambda` is removed, so an AWS deploy from `main` fails instead of pushing images
+that are not Lambda images.
+
+The ryhti_client Lambda container stays in `docker-compose.dev.yml` and in the tests until
+#703 replaces it. The tests of its actions then run on a database that the new db_manager
+created and migrated.
+
+## The image
+
+- Base: `python:3.13-slim-trixie`, pinned by digest and updated by Dependabot
+  ([0007](0007-deploy-process.md), "Dependency updates"). It is the same Python as the Lambda
+  image on glibc, so the same wheels install. What goes away is the Lambda runtime: the
+  handler entry point, the runtime interface emulator on port 8080, and the preinstalled
+  boto3.
+- No boto3. The services read no AWS service; `database/db_helper.py` imports boto3 only in
+  its Secrets Manager branch, which only the Lambda copies use.
+- `WORKDIR /app`, `PYTHONDONTWRITEBYTECODE=1`.
+- A fixed non-root user, UID 10001.
+
+## The command line
+
+The entry point is `python -m <name>`, with arguments parsed by argparse. The commands keep
+the Lambda action names, so the two copies stay easy to compare:
+
+```sh
+db_manager create_db
+db_manager migrate_db [--version REV]
+koodistot_loader [--no-suomifi-codes] [--no-local-codes]
+mml_loader
+```
+
+Logs go to stdout and stderr. A failure exits non-zero, so cron and the deploy agent see it.
+Credentials are read inside each command, not when the module is imported.
+
+`migrate_db` no longer runs `create_db` first, as the Lambda did. `create_db` needs SU and
+`migrate_db` runs as DBA, and SU never reaches the server
+([0005](0005-database-credentials-per-tenant.md)). On an empty database `create_db` comes
+first.
+
+The server Make targets of [0007](0007-deploy-process.md) (`make migrate`,
+`make load-codelists`) and the operator targets of [0003](0003-tenant-registry.md) and
+[0005](0005-database-credentials-per-tenant.md) (`make setup-db`, `make registry-check`,
+`make registry-render`) wrap these commands.
+
+## Tenants, credentials and the registry
+
+The management commands take an optional tenant; without one they work on every tenant
+(#705). They find the tenants and their addresses in the tenant registry, and their logins in
+a credential file:
+
+- `db-admin.<env>.yaml`: per `tenant_id`, the DBA `user` and `password`. Ansible places it on
+  the server as it is.
+- `db-su.<env>.yaml`: per `tenant_id`, the SU `user` and `password`. It is decrypted only on
+  an operator's machine and never reaches the server.
+
+Both are YAML, encrypted with sops in arho-deploy like the registry, and share one model in
+which unknown fields are errors. Neither holds addresses: those are only in the registry. The
+name of a cluster's maintenance database (`defaultdb` on UpCloud) is a setting of db_manager,
+not a field of the files.
+
+This changes [0003](0003-tenant-registry.md) and [0005](0005-database-credentials-per-tenant.md)
+in three points; their text is updated with the pull requests that implement them:
+
+- SU and DBA are in two files, not both in `db-admin.<env>.yaml`.
+- The management services mount the rendered registry as well as `db-admin`. They see the
+  tenants' SYKE and X-Road credentials, which are on the server anyway. The API still never
+  mounts `db-admin`, and the deploy still fails if it does.
+- The registry model lives in a package of its own, `backend/services/tenants/`, which every
+  image that reads the registry copies in, as all images copy `database/`. It does not
+  belong to the API or to `database/`. db_manager exposes its commands as
+  `db_manager check_registry` and `db_manager render_registry`, run in the db_manager image.
+  `check_registry` also checks that `db-admin` and `db-su` list exactly the registry's
+  tenants, and, given `tofu output -json`, that the registry's addresses match the clusters.
+
+Every command that works on tenant databases first loads and checks the registry and its
+credential file, with the same code as `check_registry`. If any check fails, it touches no
+tenant. A tenant with an address is migrated and loaded whether it is enabled or not, so its
+schema stays current until it is offboarded; a tenant without an address is still being
+onboarded and is skipped.
+
+## Isolation
+
+Each container sees only what is mounted into it, so a secret that is not mounted cannot be
+read from that container, whatever its UID. Without user namespace remapping, though, a UID in
+a container is the same UID on the host, and a process that escapes into the host can read
+the files of other containers that run with its UID through `/proc/<pid>/root`. So
+containers share a UID only when they may see the same secrets: the management images run as
+10001, the API (#703) as 10002. The secret files on the server are owned by that UID, mode
+`0400`, in a directory that only root can enter (#707).
+
+Every service has:
+
+- `cap_drop: [ALL]`: no Linux capabilities, so even root in the container cannot bypass file
+  permissions, change owners or send raw packets. The services only make outbound
+  connections and read files.
+- `security_opt: [no-new-privileges:true]`: no setuid binary or file capability can raise a
+  process's rights.
+- `read_only: true`: the image cannot be changed at run time. mml_loader unpacks the MML zip
+  into `/tmp`, so it gets a `tmpfs` there; the others write nothing.
+
+No service uses the host's PID, IPC or network namespace, `privileged`, or the Docker socket.
+
+## Development and tests
+
+`docker-compose.dev.yml` runs the three images under their old service names in the
+`management` profile, so `docker compose up` does not start them. The `dev-*` Make targets
+keep their names and use `docker compose run --rm`. The ryhti_client Lambda container stays
+until #703.
+
+The session fixture migrates the test database in-process, with `create_db` and `migrate_db`
+of `services.db_manager`, so a failing migration shows as a failing fixture with its
+traceback. `test_services.py` runs each image once through `docker compose run --rm`:
+
+- db_manager creates and migrates a throwaway database, checks that it is at head, and drops
+  it. It uses only the database server, not the session database.
+- koodistot_loader loads the code lists, as the earlier tests did through the Lambda.
+- mml_loader loads the boundaries from the live MML API. The test is skipped without
+  `MML_APIKEY`; CI has the key as a secret.
+
+## Implementation
+
+- #702, with the tenant-less command line of #705 and the parts of #708 that cover these
+  three services: the `aws` branch is cut before the merge; the `services/` copies, the
+  image, the command line with credentials from environment variables, the hardening, the
+  dev Compose services and Make targets, the tests, and the removal of `make build-lambda`.
+- #705: the tenant argument; every tenant command checks the registry and `db-admin` before
+  it touches a tenant; every tenant with an address, enabled or not, is migrated and loaded;
+  `migrate_db` as [0007](0007-deploy-process.md) describes it (upgrade to head by default, a
+  warning and no change on an unknown revision, `--version` to downgrade); the changes to the
+  text of [0003](0003-tenant-registry.md) (onboarding step 3) and
+  [0005](0005-database-credentials-per-tenant.md).
+- #707: Docker secret files instead of environment variables; `db-admin.<env>.yaml` and
+  `db-su.<env>.yaml`; the maintenance database name as a setting; the secret files owned by
+  the container's UID, mode `0400`.
+- #660: the registry and credential models in `services/tenants/`; `check_registry` and
+  `render_registry` on db_manager; the management services mount the rendered registry and
+  `db-admin`; the changes to the text of [0003](0003-tenant-registry.md).
+- #703: the API image, as UID 10002 and without `db-admin`; the ryhti_client Lambda container
+  leaves development and tests; `backend/lambdas/` leaves mypy.
+- #718: the nightly code list load from cron.
+- #666: `backend/lambdas/` and `backend/infra/` are deleted when AWS is retired.
+
+## Consequences
+
+- The images are smaller and have no AWS code: the plain base image is about 200 MB, while
+  the Lambda runtime alone took 510 MB of each Lambda image.
+- `main` cannot deploy to AWS. A fix for an AWS instance is made on `aws`.
+- The registry model, the credential files and the command checks come in #705, #707 and
+  #660; until then the commands read one database from environment variables, as the lambdas
+  did.
+- A management container that is compromised gets the registry's SYKE and X-Road
+  credentials as well as DBA.
+- A new kind of secret means deciding which UID may read it, and so which containers it
+  goes into.
