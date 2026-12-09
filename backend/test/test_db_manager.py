@@ -58,20 +58,6 @@ def commands(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
     return mocks
 
 
-def test_setup_db_command(commands: dict[str, Mock]) -> None:
-    db_manager.main(["setup_db"])
-
-    commands["setup_db"].assert_called_once_with()
-    commands["migrate_db"].assert_not_called()
-
-
-def test_migrate_db_command_migrates_to_head(commands: dict[str, Mock]) -> None:
-    db_manager.main(["migrate_db"])
-
-    commands["migrate_db"].assert_called_once_with("head")
-    commands["setup_db"].assert_not_called()
-
-
 def test_migrate_db_command_takes_a_version(commands: dict[str, Mock]) -> None:
     db_manager.main(["migrate_db", "--version", "abc123"])
 

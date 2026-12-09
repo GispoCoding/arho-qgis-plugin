@@ -30,7 +30,6 @@ if TYPE_CHECKING:
 
     from database.db_helper import ConnectionParameters
     from database.models import Plan, PlanMatter, RyhtiLifecycleBase
-    from services.koodistot_loader import koodistot_loader
 
 
 @pytest.fixture(scope="module")
@@ -110,7 +109,7 @@ def upload_plan_file(
 
 @pytest.fixture
 def populate_koodistot(koodistot_loader_url: str) -> None:
-    payload: koodistot_loader.Event = {}
+    payload: dict[str, bool] = {}
     r = requests.post(koodistot_loader_url, data=json.dumps(payload))
     data = r.json()
     assert data["statusCode"] == 200, data["body"]
@@ -118,7 +117,7 @@ def populate_koodistot(koodistot_loader_url: str) -> None:
 
 @pytest.fixture
 def populate_suomifi_koodistot(koodistot_loader_url: str) -> None:
-    payload: koodistot_loader.Event = {"local_codes": False}
+    payload: dict[str, bool] = {"local_codes": False}
     r = requests.post(koodistot_loader_url, data=json.dumps(payload))
     data = r.json()
     assert data["statusCode"] == 200, data["body"]
@@ -126,7 +125,7 @@ def populate_suomifi_koodistot(koodistot_loader_url: str) -> None:
 
 @pytest.fixture
 def populate_local_koodistot(koodistot_loader_url: str) -> None:
-    payload: koodistot_loader.Event = {"suomifi_codes": False}
+    payload: dict[str, bool] = {"suomifi_codes": False}
     r = requests.post(koodistot_loader_url, data=json.dumps(payload))
     data = r.json()
     assert data["statusCode"] == 200, data["body"]
