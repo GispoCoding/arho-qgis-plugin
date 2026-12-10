@@ -3,11 +3,12 @@
 Read `../../AGENTS.md` and `../AGENTS.md` (backend) first. The root file has the rules
 for the whole repository, including the commit messages.
 
-`new_infra/` holds the OpenTofu configurations for the shared ARHO platform that replaces
-the AWS deployment in `../infra` (`../docs/transition-plan.md`, task 02 and later). Once
-the AWS instances have moved (task 13), `../infra` is deleted. Until then, do not change
-`../infra` for platform work, and do not copy its patterns (Lambda, RDS, MFA sessions)
-here. `README.md` has the procedures; this file has what the code does not say.
+`new_infra/` holds the OpenTofu configurations, and later the Ansible set-up, for the
+shared ARHO platform that replaces the AWS deployment in `../infra`
+(`../docs/transition-plan.md`, task 02 and later). Once the AWS instances have moved
+(task 13), `../infra` is deleted. Until then, do not change `../infra` for platform work,
+and do not copy its patterns (Lambda, RDS, MFA sessions) here. `README.md` has the
+procedures; this file has what the code does not say.
 
 ## Structure
 
@@ -101,6 +102,33 @@ design.
   whole service is protected: the script creates it with termination protection, because
   a bucket has no protection setting of its own. The script sets it only when it creates
   the service, not on a service that already exists.
+
+## Ansible
+
+The playbooks and roles that set up the platform servers will go in `ansible/` (ADR 0007,
+"Ansible"). Divide the work like this:
+
+- The host's state is plain Ansible modules: packages and apt repositories, `daemon.json`,
+  unattended-upgrades, the agent under `/opt/arho-deploy/`, the cron file, `agent.conf`,
+  `config.env`, the secrets and the TLS links. Then `--check --diff` and `changed` stay
+  true, and a second run changes nothing. Do not install or configure the host from a make
+  target or a shell script.
+- Ansible acts on the running application only with `make restart-api` from the release's
+  `Makefile`, run in `/var/lib/arho-deploy/current`, from a handler after a registry or
+  secret change. Ansible decides when it runs; the Makefile decides how. Ansible never
+  deploys and never migrates: the agent does both, `make setup-db` migrates a new tenant
+  (ADR 0003), and an operator can run `make deploy` or `make migrate` on the server.
+  Never call `docker compose` or `docker_compose_v2` directly: the Makefile comes with the
+  release, so after a rollback Ansible still runs the right commands.
+- A server target that Ansible calls must be safe to run twice. Give its task a
+  `changed_when`, and leave it out of check mode.
+- The targets in this folder's `Makefile` run on the operator's machine. Ansible calls
+  one of them, `make registry-render`, locally, and copies its output to the server (ADR
+  0003). `tf-*` and `setup-db` stay steps that an operator runs by hand; Ansible does not
+  wrap them.
+- Use `ansible.builtin`, plus only what the sops secrets need. A `shell:` or `command:`
+  task for anything other than make means a module is missing or the operation belongs in
+  the release's Makefile.
 
 ## Checks
 
