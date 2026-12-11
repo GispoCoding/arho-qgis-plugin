@@ -3,8 +3,8 @@
 Monorepo of ARHO, a land use planning system for the Finnish Ryhti data model.
 
 - `plugin/`: the QGIS plugin `arho_feature_template`. Read `plugin/AGENTS.md` before work there.
-- `backend/`: the PostGIS database, the AWS lambdas and the Terraform. Read
-  `backend/AGENTS.md` before work there.
+- `backend/`: the PostGIS database, the management services, the `ryhti_client` lambda and
+  the Terraform. Read `backend/AGENTS.md` before work there.
 - `web/`: the website with the user manual of the plugin, built with Zensical. Read
   `web/AGENTS.md` before work there.
 - `docs/`: documents about all parts. `docs/development.md` has the setup for
@@ -50,4 +50,5 @@ Change both sides of a contract in the same pull request.
 - Name the branch `feature/<name>`, `fix/<name>` or `chore/<name>`. The prefix gives the
   pull request its required changelog label (README, "Pull request labels"); a branch
   without one needs the label by hand.
-- Merge with a merge commit or a rebase when the history of the commits matters.
+- `main` requires a linear history, so a pull request merges by rebase or squash, never
+  with a merge commit. Rebase when the history of the commits matters.

@@ -31,7 +31,7 @@ from database.db_helper import (
     get_user_credentials,
 )
 from database.enums import AttributeValueDataType
-from lambdas.db_manager import db_manager
+from services.db_manager import db_manager
 
 if TYPE_CHECKING:
     from geoalchemy2 import WKBElement
@@ -102,6 +102,13 @@ def docker_compose_file(pytestconfig: pytest.Config):
     return [str(f) for f in compose_files]
 
 
+@pytest.fixture(scope="session")
+def docker_setup() -> list[str]:
+    # `up` neither builds nor starts the management services, which are in a profile.
+    # The tests run them with `docker compose run` (run_management in test_services).
+    return ["--profile management build", "up --build --wait"]
+
+
 if os.environ.get("MANAGE_DOCKER", USE_DOCKER):
 
     @pytest.fixture(scope="session", autouse=True)
@@ -151,9 +158,8 @@ def hame_database_migrated(
     root_db_params: ConnectionParameters,
     main_db_params: ConnectionParameters,
 ) -> None:
-    event = db_manager.Event(action="migrate_db")
-    response = db_manager.handler(event, None)
-    assert response["statusCode"] == 200, response["body"]
+    db_manager.setup_db()
+    db_manager.migrate_db()
 
 
 def wait_until_responsive(check, timeout, pause, clock=timeit.default_timer) -> None:

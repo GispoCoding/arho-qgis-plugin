@@ -19,41 +19,35 @@ services:
     command: ["postgres", "-c", "log_statement=all"]
 
   db_manager:
+    extends:
+      file: docker-compose.management.yml
+      service: management
     build:
       context: .
-      dockerfile: lambdas/db_manager/db_manager.Dockerfile
-    env_file:
-      - .env
+      dockerfile: services/db_manager/db_manager.Dockerfile
     environment:
       - DB_INSTANCE_ADDRESS=db
       - DB_INSTANCE_PORT=5432
       - DBA_USER=${DBA_USER}
       - DBA_USER_PW=${DBA_USER_PW}
-    ports:
-      - ${DB_MANAGER_PORT:-8081}:8080
-    depends_on:
-      - db
     volumes:
-      - ./lambdas/db_manager/db_manager.py:/var/task/db_manager.py
-      - ./database:/var/task/database
-      - ./migrations:/var/task/migrations
+      - ./services/db_manager:/app/db_manager:ro
+      - ./database:/app/database:ro
+      - ./migrations:/app/migrations:ro
 
   koodistot_loader:
+    extends:
+      file: docker-compose.management.yml
+      service: management
     build:
       context: .
-      dockerfile: lambdas/koodistot_loader/koodistot_loader.Dockerfile
-    env_file:
-      - .env
+      dockerfile: services/koodistot_loader/koodistot_loader.Dockerfile
     environment:
       - DB_INSTANCE_ADDRESS=db
       - DB_INSTANCE_PORT=5432
-    ports:
-      - ${KOODISTOT_LOADER_PORT:-8082}:8080
-    depends_on:
-      - db
     volumes:
-      - ./lambdas/koodistot_loader/koodistot_loader.py:/var/task/koodistot_loader.py
-      - ./database:/var/task/database
+      - ./services/koodistot_loader:/app/koodistot_loader:ro
+      - ./database:/app/database:ro
 
   ryhti_client:
     build:
@@ -98,22 +92,22 @@ services:
       - ./database:/var/task/database
 
   mml_loader:
+    extends:
+      file: docker-compose.management.yml
+      service: management
     build:
       context: .
-      dockerfile: lambdas/mml_loader/mml_loader.Dockerfile
-    env_file:
-      - .env
+      dockerfile: services/mml_loader/mml_loader.Dockerfile
     environment:
       - DB_INSTANCE_ADDRESS=db
       - DB_INSTANCE_PORT=5432
       - MML_APIKEY
-    ports:
-      - ${MML_LOADER_PORT:-8085}:8080
-    depends_on:
-      - db
+    # The MML zip is unpacked into /tmp.
+    tmpfs:
+      - /tmp
     volumes:
-      - ./lambdas/mml_loader/mml_loader.py:/var/task/mml_loader.py
-      - ./database:/var/task/database
+      - ./services/mml_loader:/app/mml_loader:ro
+      - ./database:/app/database:ro
 
   mock_xroad:
     image: mockserver/mockserver:latest

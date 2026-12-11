@@ -122,12 +122,17 @@ with the Make targets of this repository. Nothing is pushed until the tenant wor
 3. From `tofu output`, put the address into the registry entry and the SU credentials into
    `db-admin.<env>.yaml`. Generate the DBA password into the same `db-admin` entry
    ([0005](0005-database-credentials-per-tenant.md)).
-4. `make setup-db tenant=<id>` over WireGuard. It creates the DBA role, the database and
-   PostGIS, which proves that SU, DBA and the address are right.
+4. `make setup-db tenant=<id>` over WireGuard. As SU it creates the DBA role, the database
+   and PostGIS, then as DBA it migrates the database to the head of the release that the
+   platform runs, which proves that SU, DBA and the address are right. Its checkout is that
+   release's commit ([0007](0007-deploy-process.md), "Ansible"), so the schema matches the
+   API. Both parts do nothing when run again.
 5. Run Ansible: the registry is rendered and checked against `tofu output` and copied to the
-   server, the tenant database is migrated as DBA with `make migrate tenant=<id>`, and the
-   API is switched with `make restart-api` ([0007](0007-deploy-process.md)). Finally, Ansible
-   should check that the API answers for the new tenant with a test login.
+   server, and the API is switched with `make restart-api` ([0007](0007-deploy-process.md)).
+   Finally, Ansible should check that the API answers for the new tenant with a test login.
+   If a release was deployed after step 4, Ansible refuses, because the checkout is no
+   longer the platform's commit: pull, run step 4 again to migrate to the new head, and run
+   Ansible. Once the registry is on the server, every later release migrates the tenant.
 6. Commit, push and merge into `main`.
 7. As SU, create the personal logins of the Gispo staff; as DBA, create the admin logins the
    customer asks for ([0008](0008-who-adds-database-users.md)).

@@ -1,0 +1,7 @@
+-c ../../requirements.txt
+
+psycopg[binary]
+sqlalchemy
+geoalchemy2
+
+requests

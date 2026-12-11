@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import os
 from typing import TYPE_CHECKING
+from unittest.mock import Mock
 
 import pytest
 
-from lambdas.mml_loader.mml_loader import MMLLoader
+from services.mml_loader import mml_loader
+from services.mml_loader.mml_loader import MMLLoader
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -79,3 +81,18 @@ def test_save_geometries(
     session.refresh(administrative_region_instance)
     assert municipality_instance.geom
     assert administrative_region_instance.geom
+
+
+@pytest.fixture
+def load_geometries(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    mock = Mock()
+    monkeypatch.setattr(mml_loader, "load_geometries", mock)
+    return mock
+
+
+def test_command_with_an_argument_exits_with_2(load_geometries: Mock) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        mml_loader.main(["--year", "2025"])
+
+    assert exit_info.value.code == 2
+    load_geometries.assert_not_called()

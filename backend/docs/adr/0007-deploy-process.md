@@ -186,7 +186,7 @@ all call these targets and never their own Compose commands. Each target passes
 
 | Target | Run by |
 |---|---|
-| `make migrate [tenant=<id>] [version=<revision>]` | The agent (all tenants), Ansible (a new tenant), operators |
+| `make migrate [tenant=<id>] [version=<revision>]` | The agent (all tenants), operators |
 | `make load-codelists [tenant=<id>]` | Cron, nightly; operators |
 | `make restart-api` | Ansible after a registry change: the same `docker rollout` as a deploy |
 | `make reload-nginx` | certbot's renewal hook |
@@ -209,7 +209,9 @@ and is run again.
 `migrate` without `version` upgrades to the release's head, and running it again does
 nothing. When a tenant's database is at a revision that this release's migrations do not
 know, which is the case after a rollback, db_manager logs a warning and does nothing instead
-of failing. `version` downgrades, and only an operator uses it (see "Rolling back").
+of failing. `version` migrates to that revision, up or down, and fails if the database or
+the revision is one the release does not know. Only operators use it: to step through
+migrations, or to downgrade after a rollback (see "Rolling back").
 
 ## Switching the API
 
@@ -311,9 +313,9 @@ Whatever changes a remote system runs only from the code that the platform runs.
 no uncommitted changes under `backend/` and `HEAD` is the `commit` in the signed manifest that
 the platform's channel, or its pin, points to in GHCR. The playbooks run it as their first
 task, and so do the two Make targets that change remote systems: `tf-apply` (UpCloud) and
-`setup-db` (a tenant cluster, as SU). So an operator works on test from `origin/main` once
-its release is built, and on production from the `v*` tag that production runs; changes to
-the roles reach production only with a release, after test. The other targets
+`setup-db` (a tenant cluster, as SU and DBA). So an operator works on test from
+`origin/main` once its release is built, and on production from the `v*` tag that
+production runs; changes to the roles reach production only with a release, after test. The other targets
 (`registry-check`, `registry-render`, `tf-plan`) change nothing remote and run from any
 checkout, also with modified code.
 
@@ -334,8 +336,19 @@ On a platform server Ansible:
   the held major version, and never reboots: a kernel reboot is done by hand, and an alert
   fires when `/var/run/reboot-required` is older than 7 days;
 - writes the files it owns (see "Files on the server") and the cron file;
-- after a registry or secret change, runs `make migrate tenant=<id>` for a new tenant and
-  `make restart-api` in `current`.
+- after a registry or secret change, runs `make restart-api` in `current`. It does not
+  migrate: `make setup-db` migrates a new tenant's database
+  ([0003](0003-tenant-registry.md), "Onboarding a tenant"), and the agent every tenant on
+  each release.
+
+Ansible sets up the host with its own modules: packages, files, cron, secrets. It acts on the
+running application only with `make restart-api` from the release's `Makefile` (see
+"Operations on the server"), run in `current`, and never through its own Compose commands.
+Ansible decides when it runs; the release decides what it does, so after a rollback Ansible
+still runs the commands that fit the deployed release. Of the targets in
+`backend/new_infra/Makefile`, Ansible runs only `make registry-render`, on the operator's
+machine ([0003](0003-tenant-registry.md)); `tf-*` and `setup-db` are steps an operator runs
+by hand.
 
 On a new server Ansible only installs. The agent's first run deploys the channel's newest
 release; Ansible never starts the API with an image of its own choosing.
@@ -388,3 +401,14 @@ code next to DBA; an agent that updates itself from the release; systemd timers,
 scheduler (cron) on the host; a lock between callers, for the reason above; and the nginx
 config inline in `compose.yml`, because Compose would interpolate every `$` of nginx's own
 variables.
+
+Rejected: Ansible as the deploy agent, run on the server from cron in an execution
+environment container, so that operators could deploy with the same playbook. A deploy is a
+sequence of checks and steps, not a state to converge on: the playbook would wrap the same
+cosign, crane, `make` and docker rollout calls in `command` tasks and move the lock, the
+failed-release record and the metrics into YAML, where they are harder to test than in the
+agent's unit tests. It would add ansible-core, its collections and an image to pin and update,
+running as root with the Docker socket next to DBA. It would reach the server through the same
+pinned `git archive` as the agent, so it saves no work there. And a playbook that deploys from
+an operator's machine would let Ansible choose the release, which this ADR keeps on the server.
+An operator deploys by hand by running the agent with `make deploy` on the server.

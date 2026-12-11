@@ -34,9 +34,10 @@ ARHO land use planning database compatible with [national Ryhti data model](http
 
 ARHO Backend consists of
 1. a PostGIS database,
-2. various AWS Lambda functions to manage the database and import or export planning data,
-3. [X-Road security server sidecar container](https://gofore.com/en/benefits-of-the-x-road-security-server-sidecar/) to connect to Ryhti through Finnish X-Road, and
-4. [QGIS plugin](../plugin/README.md) to connect to the database and create regional land use plans.
+2. three management services, command-line programs that set up and migrate the database and load the code lists and boundaries ([ADR 0009](docs/adr/0009-management-images.md)),
+3. the `ryhti_client` AWS Lambda function, which imports, exports and validates plans,
+4. [X-Road security server sidecar container](https://gofore.com/en/benefits-of-the-x-road-security-server-sidecar/) to connect to Ryhti through Finnish X-Road, and
+5. [QGIS plugin](../plugin/README.md) to connect to the database and create regional land use plans.
 
 ![diagram of AWS resources and their connections to software and APIs](infra/architecture.svg)
 
@@ -78,6 +79,8 @@ To start and create a database:
 
 10. Start the development containers with `make up` (or `docker-compose -f docker-compose.dev.yml up -d`).
 11. Setup the database with `make dev-setup-db`. This will migrate the database, setup dev users and populate national code tables from [koodistot.suomi.fi](https://koodistot.suomi.fi). (If you have not specified an MML API key, code tables will be populated, but municipality and regional geometries will be left empty, and you will get an error telling you that MML API key is missing.)
+
+> The management services db_manager, koodistot_loader and mml_loader run one command and exit, so `make up` does not start them. `make dev-create-db`, `make dev-migrate-db` (add `version=<revision>` to migrate up or down to a given revision, or `version=+1` or `version=-1` to step) and `make dev-koodistot` run them with `docker compose run --rm`, and rebuild their images when needed.
 
 <!-- 12. TODO: Update sample data. Currently sample data is out of date and does not work. -- You may use the test database from scratch, or alternatively populate the database with some test data by running `make dev-populate-test-data`. (Provide the password for the `postgres` user when prompted.) -->
 
@@ -157,7 +160,9 @@ To debug module-level / cold-start code, set `DEBUGPY_WAIT=1` in `docker-compose
 
 ### Tests
 
- Run tests with `pytest`. (If you have not specified a Ryhti API key, some `test_services` will fail, because some Ryhti client tests try out calling the SYKE Ryhti open validation API.)
+Run tests with `pytest`. (If you have not specified a Ryhti API key, some `test_services` will fail, because some Ryhti client tests try out calling the SYKE Ryhti open validation API.)
+
+`test_services.py` also runs the images of the management services with `docker compose run --rm`. By default they use the code mounted from your checkout; `pytest --no-docker-mounts` tests the code copied into the images, as CI does. The mml_loader test starts a job in the live MML API on every run, so it has a skip marker: remove the marker locally to run it. It also needs `MML_APIKEY`.
 
 If test using pytest-docker get stuck, you can remove the dangling containers with:
 
@@ -221,13 +226,13 @@ docker compose -f docker-compose.dev.yml run --rm db pg_restore -h db -d hame -U
 
 To add new requirements:
 1. Add the Python library in requirements.in (if used in production) or requirements-dev.in (if used in development/CI/CD).
-2. Add the library also in lambdas/*/requirements.in if the library is used in any lambda function.
-3. Run `make pip-compile` to update all requirements.txt files.
+2. Add the library also in `services/*/requirements.in` of each management service that uses it, or in `lambdas/ryhti_client/requirements.in`.
+3. Run `make pip-compile` to update all requirements.txt files. Run it on Linux, for example in the base image of the services: on macOS arm64 `pip-compile` leaves out `greenlet`, which SQLAlchemy needs on Linux.
 4. `pip-sync requirements.txt requirements-dev.txt`
 
 To update requirements to latest versions:
 1. `pip-compile requirements.in --upgrade` and `pip-compile requirements-dev.in --upgrade`
-2. Run `make pip-compile` to update requirements.txt also in lambda containers.
+2. Run `make pip-compile` to update requirements.txt also in the images of the services and the lambda.
 3. `pip-sync requirements.txt requirements-dev.txt`
 
 ## Connecting to the AWS database
