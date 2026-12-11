@@ -151,7 +151,7 @@ traceback. `test_services.py` runs each image once through `docker compose run -
   live MML test behind a skip marker; and the removal of `make build-lambda`.
 - #705: `migrate_db` as [0007](0007-deploy-process.md) describes it: upgrade to head by
   default, a warning and no change on a revision the release does not know, `--version` to
-  downgrade.
+  migrate up or down to a given revision.
 - #707: Docker secret files instead of environment variables; `db-admin.<env>.yaml` and
   `db-su.<env>.yaml`; the maintenance database name as a setting; the secret files owned by
   the container's UID, mode `0400`; the text of [0005](0005-database-credentials-per-tenant.md)
