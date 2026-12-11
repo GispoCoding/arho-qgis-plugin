@@ -146,6 +146,13 @@ directory, `/run/secrets` by default. The in-process tests call the same loader 
 directory set to `secrets/` (below). No code reads a login or a key from an environment
 variable.
 
+The one exception is the ryhti_client Lambda, which stays in development and tests until
+#703 and #708 replace it, and which `main` does not change. It reads the DBA login and
+`SYKE_APIKEY` from the environment through `get_user_credentials` and `get_secret` of
+`database/db_helper.py`, so those functions stay, used by the Lambda alone, and its
+container keeps its environment variables. #708 deletes them with the Lambda container.
+The management services and their tests use only the loader.
+
 Each secret is a Compose secret with a `file:` source, listed only under the services that
 may read it. Compose bind-mounts the file as it is on the host, so the host file's owner and
 mode are what the container sees. The source directory is a Compose variable, and it is the
@@ -191,7 +198,7 @@ refuses that.
 ### Checking the server
 
 The modes on the server are set by Ansible, not by code the tests run, so the server checks
-them itself. `make check-secrets`, in the release's `Makefile`, runs `db_manager
+them itself. `make check-secrets`, in the release's `Makefile` (#748), runs `db_manager
 check_secrets` as root without capabilities, which may enter the root-owned directory but
 not read the files, with the source directory mounted read-only and the release's
 `docker compose config` as input. It reads only owners and modes, and fails, naming the
@@ -268,7 +275,10 @@ The secrets have their own tests (#707):
   `db-admin.<env>.yaml` and `db-su.<env>.yaml`, read for the tenant `TENANT_ID` until #711;
   `mml-apikey`; the maintenance database name as a setting; Compose secrets from a source
   directory; `make dev-secrets` and the git-ignored `secrets/`; the logins and keys out of
-  the test fixtures' environment; `db_manager check_secrets` and `make check-secrets`; the
+  the management services' test fixtures' environment, while the Lambda keeps its own;
+  `db_manager check_secrets`, tested against the development `docker compose config` and
+  files in a temporary directory, as the server's Compose file (#717) and `Makefile`
+  (#748) do not exist yet; `pydantic` and PyYAML in the services' `requirements.in`; the
   secrets tests (see "Secrets"); the text of
   [0005](0005-database-credentials-per-tenant.md) ("Admin accounts") and step 3 of the
   onboarding in [0003](0003-tenant-registry.md).
@@ -283,11 +293,12 @@ The secrets have their own tests (#707):
 - #703: ryhti_client as a web service instead of the API Gateway event handler, with the
   same actions and responses and a health endpoint: the new server code. Its image runs as
   UID 10002, without `db-admin`, and reads `syke-apikey`; `backend/lambdas/` leaves mypy.
-- #708: ryhti_client in development and tests, once #703 replaces its Lambda container.
+- #708: ryhti_client in development and tests, once #703 replaces its Lambda container;
+  `get_user_credentials`, `get_secret` and the Lambda's environment variables go with it.
 - #718: the nightly code list load from cron; Ansible writes the secrets with their owners
   and modes and runs `make check-secrets`.
-- #748: the deploy agent runs `make check-secrets` before it migrates; the step goes into
-  [0007](0007-deploy-process.md) with it.
+- #748: `make check-secrets` in the server's `Makefile`; the deploy agent runs it before it
+  migrates; the step goes into [0007](0007-deploy-process.md) with it.
 - #738: `backend/lambdas/` and `backend/infra/` are deleted when AWS is retired.
 
 ## Consequences
@@ -307,3 +318,5 @@ The secrets have their own tests (#707):
 - A secret that two UIDs read is written once per UID.
 - `.env` still holds the development logins and keys, but only `make dev-secrets` reads
   them; the code reads files, the same way in every environment.
+- Until #708 there are two ways to read the DBA login: the loader for the services and the
+  environment for the Lambda.
