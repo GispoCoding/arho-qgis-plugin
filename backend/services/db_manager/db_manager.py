@@ -10,10 +10,19 @@ from typing import TYPE_CHECKING
 import psycopg
 from alembic import command
 from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from alembic.script.revision import RangeNotAncestorError
 from alembic.util.exc import CommandError
 from psycopg.sql import SQL, Identifier, Literal
+from sqlalchemy import create_engine
 
-from database.db_helper import DbUser, get_connection_parameters, get_user_credentials
+from database.db_helper import (
+    DbUser,
+    get_connection_parameters,
+    get_connection_string,
+    get_user_credentials,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
@@ -178,26 +187,91 @@ def install_postgis_extension(conn: psycopg.Connection, su_username: str) -> Non
     LOGGER.info("Installed PostGIS extension.")
 
 
-def migrate_db(version: str = "head") -> str:
+def current_revision(alembic_cfg: Config) -> str | None:
+    """Return the revision the main database is at, or None if it has none."""
+    connection_string = get_connection_string(
+        **alembic_cfg.attributes["connection_parameters"]
+    )
+    engine = create_engine(connection_string)
+    try:
+        with engine.connect() as conn:
+            return MigrationContext.configure(conn).get_current_revision()
+    finally:
+        engine.dispose()
+
+
+def is_ancestor(script: ScriptDirectory, lower: str | None, upper: str | None) -> bool:
+    """Whether upper is reached from lower by upgrading. None is the empty database."""
+    try:
+        # Only walks the revision graph, without touching the database
+        list(script.iterate_revisions(upper, lower))
+    except RangeNotAncestorError:
+        return False
+    return True
+
+
+def migrate_db(version: str | None = None) -> None:
+    """Migrate the main database.
+
+    Without a version, upgrade to head. A database at a revision that this release
+    does not know, as after a rollback, gets a warning and is left as it is.
+
+    With a version, migrate up or down to it. Alembic's relative +N and -N step
+    up or down. A revision that is not known, in the database or as the version,
+    raises CommandError.
+    """
     connection_params = get_connection_parameters(
         dba_user_credentials, os.environ["DB_MAIN_NAME"]
     )
     alembic_cfg = Config(Path("alembic.ini"))
     alembic_cfg.attributes["connection_parameters"] = connection_params
+    script = ScriptDirectory.from_config(alembic_cfg)
 
-    LOGGER.info("Migrating db to version '%s'", version)
-    # Go figure. Alembic API has no way of checking if a version is up
-    # or down from current version. We have to figure it out by trying
+    current = current_revision(alembic_cfg)
     try:
-        command.downgrade(alembic_cfg, version)
-        msg = f"Database downgraded to version {version}."
-        LOGGER.info("Downgrade successful.")
-    except CommandError:
-        command.upgrade(alembic_cfg, version)
-        msg = f"Database upgraded to or already at version {version}."
-        LOGGER.info("Upgrade successful.")
+        if current is not None:  # None is an empty database
+            script.get_revision(current)
+    except CommandError as error:
+        if version is None:
+            LOGGER.warning(
+                "The database is at revision %s, which this release does not know. "
+                "Not migrating.",
+                current,
+            )
+            return
+        msg = (
+            f"The database is at revision {current}, which this release does not "
+            f"know, so it cannot migrate to {version}."
+        )
+        raise CommandError(msg) from error
 
-    return msg
+    if version is None:
+        LOGGER.info("Upgrading the database from %s to head.", current)
+        command.upgrade(alembic_cfg, "head")
+        return
+
+    if version.startswith("+"):
+        LOGGER.info("Upgrading the database from %s by %s.", current, version)
+        command.upgrade(alembic_cfg, version)
+        return
+    if version.startswith("-"):
+        LOGGER.info("Downgrading the database from %s by %s.", current, version)
+        command.downgrade(alembic_cfg, version)
+        return
+
+    target_script = script.get_revision(version)  # CommandError if not known
+    target = target_script.revision if target_script else None  # None is base
+    if target == current:
+        LOGGER.info("The database is already at %s.", current)
+    elif is_ancestor(script, current, target):
+        LOGGER.info("Upgrading the database from %s to %s.", current, target)
+        command.upgrade(alembic_cfg, version)
+    elif is_ancestor(script, target, current):
+        LOGGER.info("Downgrading the database from %s to %s.", current, target)
+        command.downgrade(alembic_cfg, version)
+    else:
+        msg = f"Revision {version} is on another branch than {current}."
+        raise CommandError(msg)
 
 
 def setup_db() -> None:
@@ -231,7 +305,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("setup_db", help="create the DBA user and the main database")
     migrate = commands.add_parser("migrate_db", help="migrate the main database")
-    migrate.add_argument("--version", default="head", help="Alembic revision")
+    migrate.add_argument(
+        "--version",
+        help="Alembic revision to migrate up or down to, or +N or -N to step; "
+        "default: upgrade to head",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO)

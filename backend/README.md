@@ -80,7 +80,7 @@ To start and create a database:
 10. Start the development containers with `make up` (or `docker-compose -f docker-compose.dev.yml up -d`).
 11. Setup the database with `make dev-setup-db`. This will migrate the database, setup dev users and populate national code tables from [koodistot.suomi.fi](https://koodistot.suomi.fi). (If you have not specified an MML API key, code tables will be populated, but municipality and regional geometries will be left empty, and you will get an error telling you that MML API key is missing.)
 
-> The management services db_manager, koodistot_loader and mml_loader run one command and exit, so `make up` does not start them. `make dev-create-db`, `make dev-migrate-db` (add `version=<revision>` to migrate to a given revision) and `make dev-koodistot` run them with `docker compose run --rm`, and rebuild their images when needed.
+> The management services db_manager, koodistot_loader and mml_loader run one command and exit, so `make up` does not start them. `make dev-create-db`, `make dev-migrate-db` (add `version=<revision>` to migrate up or down to a given revision, or `version=+1` or `version=-1` to step) and `make dev-koodistot` run them with `docker compose run --rm`, and rebuild their images when needed.
 
 <!-- 12. TODO: Update sample data. Currently sample data is out of date and does not work. -- You may use the test database from scratch, or alternatively populate the database with some test data by running `make dev-populate-test-data`. (Provide the password for the `postgres` user when prompted.) -->
 
