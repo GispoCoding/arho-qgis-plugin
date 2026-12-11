@@ -107,8 +107,7 @@ read from that container, whatever its UID. Without user namespace remapping, th
 a container is the same UID on the host, and a process that escapes into the host can read
 the files of other containers that run with its UID through `/proc/<pid>/root`. So
 containers share a UID only when they may see the same secrets: the management images run as
-10001, the API (#703) as 10002. The secret files on the server are owned by that UID, mode
-`0400`, in a directory that only root can enter (#707).
+10001, the API (#703) as 10002. "Secrets" below decides how the secrets reach them.
 
 Every service has:
 
@@ -121,6 +120,60 @@ Every service has:
   into `/tmp`, so it gets a `tmpfs` there; the others write nothing.
 
 No service uses the host's PID, IPC or network namespace, `privileged`, or the Docker socket.
+
+## Secrets
+
+The services read their secrets as files in `/run/secrets/`, not from environment variables
+(#707). Each secret is a Compose secret with a `file:` source, listed only under the services
+that may read it. Compose bind-mounts the file as it is on the host, so the host file's owner
+and mode are what the container sees. The source directory is a Compose variable, and it is
+the only difference between development, the tests and the server:
+
+- In development and tests it is `secrets.dev/` in the repository, with example values only,
+  like `.env.dev`, and ordinary modes, so no one needs sudo.
+- On the server it is `/etc/arho-deploy/secrets/` ([0007](0007-deploy-process.md)), owned by
+  root with mode `0700`. Ansible decrypts the sops files and writes each one there, owned by
+  the UID of the services that mount it, with mode `0400`. Docker resolves the path as root,
+  so the services read their files without being able to enter the directory.
+
+`db-su` is in the source directory only where `setup_db` runs: an operator's machine,
+development and tests.
+
+A secret mounted into services of two UIDs could not have one owner, so `check_secrets`
+refuses that. The registry, which the management services and the API both read, is
+therefore written twice, once per UID.
+
+### Checking the server
+
+The modes on the server are set by Ansible, not by code the tests run, so the server checks
+them itself. `make check-secrets`, in the release's `Makefile`, runs `db_manager
+check_secrets` as root without capabilities, which may enter the root-owned directory but
+not read the files, with the source directory mounted read-only and the release's
+`docker compose config` as input. It reads only owners and modes, and fails, naming the
+file, if:
+
+- a secret file that a service mounts is missing or is a link;
+- a secret file is not owned by the UID of the services that mount it, or its mode is not
+  `0400`;
+- two services of different UIDs mount the same file;
+- the source directory is not owned by root with mode `0700`.
+
+It runs after every change to the server's secrets or services:
+
+- The deploy agent runs it before it migrates ([0007](0007-deploy-process.md), step 6), so a
+  release that mounts a secret the server does not hold correctly fails, and the old
+  release keeps running (#748).
+- Ansible runs it after it writes the secrets and before `make restart-api`, and the play
+  fails if it does (#718).
+
+The file modes stop only processes without capabilities: root with Docker's default
+capabilities reads any file (`CAP_DAC_OVERRIDE`). The protection is that a file is mounted
+only into the services of its UID, and that every service drops all capabilities.
+
+The kernel's side was checked by hand on Docker 29.9.3 (Linux VM of Docker Desktop) on
+2026-12-11, with the file on a named volume, because Docker Desktop does not apply owners
+and modes to files bind-mounted from macOS: UID 10001 read its own `0400` file through a
+read-only mount with no capabilities; UID 10002 and root without capabilities could not.
 
 ## Development and tests
 
@@ -141,6 +194,18 @@ traceback. `test_services.py` runs each image once through `docker compose run -
 - mml_loader loads the boundaries from the live MML API. Each run starts a job at MML, so
   the test has a skip marker; remove it to run the test locally. It also needs `MML_APIKEY`.
 
+The secrets have their own tests (#707):
+
+- `check_secrets` runs in-process on files in a temporary directory, and fails on each
+  case of "Checking the server".
+- In `docker compose config`, every service drops all capabilities, and no secret file is
+  mounted into services of two UIDs.
+- `test_services.py` copies `secrets.dev/` to a temporary directory with the server's
+  owners and modes, using sudo, and checks that UID 10001 reads its files and that UID 10002
+  and root without capabilities cannot. It needs passwordless sudo and Linux, so it is
+  skipped elsewhere; CI's runners have both. On macOS, Docker Desktop does not apply the
+  host's owners and modes to bind-mounted files, so the test would prove nothing there.
+
 ## Implementation
 
 - #700: the `aws` branch is cut before #702 merges.
@@ -152,10 +217,12 @@ traceback. `test_services.py` runs each image once through `docker compose run -
 - #705: `migrate_db` as [0007](0007-deploy-process.md) describes it: upgrade to head by
   default, a warning and no change on a revision the release does not know, `--version` to
   migrate up or down to a given revision.
-- #707: Docker secret files instead of environment variables; `db-admin.<env>.yaml` and
-  `db-su.<env>.yaml`; the maintenance database name as a setting; the secret files owned by
-  the container's UID, mode `0400`; the text of [0005](0005-database-credentials-per-tenant.md)
-  ("Admin accounts") and step 3 of the onboarding in [0003](0003-tenant-registry.md).
+- #707: secret files in `/run/secrets` instead of environment variables;
+  `db-admin.<env>.yaml` and `db-su.<env>.yaml`; the maintenance database name as a setting;
+  Compose secrets from a source directory and `secrets.dev/`; `db_manager check_secrets`
+  and `make check-secrets`; the secrets tests (see "Secrets"); the text of
+  [0005](0005-database-credentials-per-tenant.md) ("Admin accounts") and step 3 of the
+  onboarding in [0003](0003-tenant-registry.md).
 - #709: the registry model in `services/tenants/`; `check_registry` and `render_registry` on
   db_manager; the text of [0003](0003-tenant-registry.md) ("Code"). Before #711.
 - #711: the tenant argument; every tenant with an address, enabled or not; the checks before
@@ -165,7 +232,10 @@ traceback. `test_services.py` runs each image once through `docker compose run -
   same actions and responses and a health endpoint: the new server code. Its image runs as
   UID 10002, without `db-admin`; `backend/lambdas/` leaves mypy.
 - #708: ryhti_client in development and tests, once #703 replaces its Lambda container.
-- #718: the nightly code list load from cron.
+- #718: the nightly code list load from cron; Ansible writes the secrets with their owners
+  and modes and runs `make check-secrets`.
+- #748: the deploy agent runs `make check-secrets` before it migrates; the step goes into
+  [0007](0007-deploy-process.md) with it.
 - #738: `backend/lambdas/` and `backend/infra/` are deleted when AWS is retired.
 
 ## Consequences
@@ -179,4 +249,7 @@ traceback. `test_services.py` runs each image once through `docker compose run -
 - A management container that is compromised gets the registry's SYKE and X-Road
   credentials as well as DBA.
 - A new kind of secret means deciding which UID may read it, and so which containers it
-  goes into.
+  goes into. Ansible then needs the owner of its file.
+- The owners and modes on the server are set by Ansible and checked only on the server, by
+  `check_secrets`; CI tests the check and the kernel behaviour, not Ansible's settings.
+- A secret that two UIDs read is written once per UID.
