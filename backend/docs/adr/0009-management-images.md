@@ -134,13 +134,12 @@ secrets are:
 | `db-admin.yaml` | The DBA login per tenant | Management (10001) |
 | `db-su.yaml` | The SU login per tenant; never on the server | `db_manager setup_db` |
 | `mml-apikey` | The MML API key | mml_loader (10001) |
+| `syke-apikey` | The key of SYKE's public Ryhti API | API (10002) |
 | `object-storage.yaml` | The Object Storage access key and secret key (#706) | API (10002) |
 
 So the tenant ids, the database addresses and the X-Road identifiers reach the server inside
 the registry, and no secret is an environment variable. The API holds no tenant secret, only
-its SHA-256 hash ([0004](0004-api-sign-in.md)). `SYKE_APIKEY`, the key of SYKE's public API
-that the ryhti_client Lambda reads, has no place yet: #703 decides whether the API still
-needs it, and if it does, it becomes the file `syke-apikey` for 10002.
+its SHA-256 hash ([0004](0004-api-sign-in.md)).
 
 Our code reads secrets in one way: one loader in `database/` reads a named file from a
 directory, `/run/secrets` by default. The in-process tests call the same loader with the
@@ -283,8 +282,7 @@ The secrets have their own tests (#707):
   the text of [0005](0005-database-credentials-per-tenant.md) ("Management containers").
 - #703: ryhti_client as a web service instead of the API Gateway event handler, with the
   same actions and responses and a health endpoint: the new server code. Its image runs as
-  UID 10002, without `db-admin`; `backend/lambdas/` leaves mypy. It decides whether the API
-  still needs `SYKE_APIKEY`.
+  UID 10002, without `db-admin`, and reads `syke-apikey`; `backend/lambdas/` leaves mypy.
 - #708: ryhti_client in development and tests, once #703 replaces its Lambda container.
 - #718: the nightly code list load from cron; Ansible writes the secrets with their owners
   and modes and runs `make check-secrets`.
