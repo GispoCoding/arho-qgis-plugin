@@ -209,7 +209,9 @@ and is run again.
 `migrate` without `version` upgrades to the release's head, and running it again does
 nothing. When a tenant's database is at a revision that this release's migrations do not
 know, which is the case after a rollback, db_manager logs a warning and does nothing instead
-of failing. `version` downgrades, and only an operator uses it (see "Rolling back").
+of failing. `version` migrates to that revision, up or down, and fails if the database or
+the revision is one the release does not know. Only operators use it: to step through
+migrations, or to downgrade after a rollback (see "Rolling back").
 
 ## Switching the API
 
