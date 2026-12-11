@@ -123,25 +123,71 @@ No service uses the host's PID, IPC or network namespace, `privileged`, or the D
 
 ## Secrets
 
-The services read their secrets as files in `/run/secrets/`, not from environment variables
-(#707). Each secret is a Compose secret with a `file:` source, listed only under the services
-that may read it. Compose bind-mounts the file as it is on the host, so the host file's owner
-and mode are what the container sees. The source directory is a Compose variable, and it is
-the only difference between development, the tests and the server:
+A secret reaches a service as a file in `/run/secrets/`; a setting that is not secret is an
+environment variable (#707). On the server the settings are in `/etc/arho-deploy/config.env`
+and in the release's `release.env` and Compose file ([0007](0007-deploy-process.md)). The
+secrets are:
 
-- In development and tests it is `secrets.dev/` in the repository, with example values only,
-  like `.env.dev`, and ordinary modes, so no one needs sudo.
+| File | Contents | Read by |
+|---|---|---|
+| `tenants.yaml` | The rendered registry ([0003](0003-tenant-registry.md)): tenant ids, hashes of the tenant secrets, database addresses, `xroad` blocks | Management (10001), API (10002) |
+| `db-admin.yaml` | The DBA login per tenant | Management (10001) |
+| `db-su.yaml` | The SU login per tenant; never on the server | `db_manager setup_db` |
+| `mml-apikey` | The MML API key | mml_loader (10001) |
+| `object-storage.yaml` | The Object Storage access key and secret key (#706) | API (10002) |
+
+So the tenant ids, the database addresses and the X-Road identifiers reach the server inside
+the registry, and no secret is an environment variable. The API holds no tenant secret, only
+its SHA-256 hash ([0004](0004-api-sign-in.md)). `SYKE_APIKEY`, the key of SYKE's public API
+that the ryhti_client Lambda reads, has no place yet: #703 decides whether the API still
+needs it, and if it does, it becomes the file `syke-apikey` for 10002.
+
+Our code reads secrets in one way: one loader in `database/` reads a named file from a
+directory, `/run/secrets` by default. The in-process tests call the same loader with the
+directory set to `secrets/` (below). No code reads a login or a key from an environment
+variable.
+
+Each secret is a Compose secret with a `file:` source, listed only under the services that
+may read it. Compose bind-mounts the file as it is on the host, so the host file's owner and
+mode are what the container sees. The source directory is a Compose variable, and it is the
+only difference between development, the tests and the server:
+
 - On the server it is `/etc/arho-deploy/secrets/` ([0007](0007-deploy-process.md)), owned by
   root with mode `0700`. Ansible decrypts the sops files and writes each one there, owned by
   the UID of the services that mount it, with mode `0400`. Docker resolves the path as root,
-  so the services read their files without being able to enter the directory.
+  so the services read their files without being able to enter the directory. The registry,
+  which both UIDs read, is written once per UID.
+- In development and tests it is `backend/secrets/`, which git ignores. `make dev-secrets`
+  writes it from `.env`, so `.env` stays the one file a developer edits, with `.env.dev` as
+  its committed example, and shell values win as they do for the tests. The `dev-*`
+  targets and the test session run it before Compose starts.
 
-`db-su` is in the source directory only where `setup_db` runs: an operator's machine,
+`make dev-secrets` plays the part of Ansible. It writes:
+
+- `db-admin.yaml` and `db-su.yaml` from `DBA_USER`, `DBA_USER_PW`, `SU_USER` and
+  `SU_USER_PW`, for the one development tenant, `TENANT_ID`;
+- `postgres-user` and `postgres-password`, the SU login as plain values, for the
+  development database container, which reads them through `POSTGRES_USER_FILE` and
+  `POSTGRES_PASSWORD_FILE`. That container stands in for the cluster, whose SU UpCloud sets
+  on the server, where `db-su.yaml` repeats it as well. The `setup_db` test fails at once if
+  the two differ;
+- `mml-apikey` from `MML_APIKEY`, and every other key in the same way;
+- from #711 on, `tenants.yaml`: a registry with the development tenant, rendered by
+  `db_manager render_registry`, the code that renders the server's registry. So
+  `TENANT_SECRET` is stored as its hash and checked by the same model; the plugin, run
+  locally, sends the plain `TENANT_SECRET`.
+
+Compose can also make a secret from an environment variable (an `environment:` source), which
+would read `.env` directly, but it refuses that for `read_only` services. The services stay
+`read_only` in development and tests too, so that a write the server would refuse fails there
+first. Such a secret is also copied into the container, not mounted, so its owner and mode
+would not be the server's.
+
+`db-su.yaml` is in the source directory only where `setup_db` runs: an operator's machine,
 development and tests.
 
 A secret mounted into services of two UIDs could not have one owner, so `check_secrets`
-refuses that. The registry, which the management services and the API both read, is
-therefore written twice, once per UID.
+refuses that.
 
 ### Checking the server
 
@@ -196,11 +242,13 @@ traceback. `test_services.py` runs each image once through `docker compose run -
 
 The secrets have their own tests (#707):
 
+- The test fixtures read the logins through the loader, from `secrets/`, not from `.env`.
+
 - `check_secrets` runs in-process on files in a temporary directory, and fails on each
   case of "Checking the server".
 - In `docker compose config`, every service drops all capabilities, and no secret file is
   mounted into services of two UIDs.
-- `test_services.py` copies `secrets.dev/` to a temporary directory with the server's
+- `test_services.py` copies `secrets/` to a temporary directory with the server's
   owners and modes, using sudo, and checks that UID 10001 reads its files and that UID 10002
   and root without capabilities cannot. It needs passwordless sudo and Linux, so it is
   skipped elsewhere; CI's runners have both. On macOS, Docker Desktop does not apply the
@@ -217,20 +265,26 @@ The secrets have their own tests (#707):
 - #705: `migrate_db` as [0007](0007-deploy-process.md) describes it: upgrade to head by
   default, a warning and no change on a revision the release does not know, `--version` to
   migrate up or down to a given revision.
-- #707: secret files in `/run/secrets` instead of environment variables;
-  `db-admin.<env>.yaml` and `db-su.<env>.yaml`; the maintenance database name as a setting;
-  Compose secrets from a source directory and `secrets.dev/`; `db_manager check_secrets`
-  and `make check-secrets`; the secrets tests (see "Secrets"); the text of
+- #707: secret files in `/run/secrets` instead of environment variables, read by one loader;
+  `db-admin.<env>.yaml` and `db-su.<env>.yaml`, read for the tenant `TENANT_ID` until #711;
+  `mml-apikey`; the maintenance database name as a setting; Compose secrets from a source
+  directory; `make dev-secrets` and the git-ignored `secrets/`; the logins and keys out of
+  the test fixtures' environment; `db_manager check_secrets` and `make check-secrets`; the
+  secrets tests (see "Secrets"); the text of
   [0005](0005-database-credentials-per-tenant.md) ("Admin accounts") and step 3 of the
   onboarding in [0003](0003-tenant-registry.md).
+- #706: the Object Storage endpoint and bucket in `config.env`, its keys in
+  `object-storage.yaml` for the API.
 - #709: the registry model in `services/tenants/`; `check_registry` and `render_registry` on
   db_manager; the text of [0003](0003-tenant-registry.md) ("Code"). Before #711.
 - #711: the tenant argument; every tenant with an address, enabled or not; the checks before
   any tenant is touched; the management services mount the rendered registry and `db-admin`;
+  `make dev-secrets` writes the development registry;
   the text of [0005](0005-database-credentials-per-tenant.md) ("Management containers").
 - #703: ryhti_client as a web service instead of the API Gateway event handler, with the
   same actions and responses and a health endpoint: the new server code. Its image runs as
-  UID 10002, without `db-admin`; `backend/lambdas/` leaves mypy.
+  UID 10002, without `db-admin`; `backend/lambdas/` leaves mypy. It decides whether the API
+  still needs `SYKE_APIKEY`.
 - #708: ryhti_client in development and tests, once #703 replaces its Lambda container.
 - #718: the nightly code list load from cron; Ansible writes the secrets with their owners
   and modes and runs `make check-secrets`.
@@ -243,9 +297,9 @@ The secrets have their own tests (#707):
 - The images are smaller and have no AWS code: the plain base image is about 200 MB, while
   the Lambda runtime alone took 510 MB of each Lambda image.
 - `main` cannot deploy to AWS. A fix for an AWS instance is made on `aws`.
-- The registry model, the credential files and the command checks come in #707, #709 and
-  #711; until then the commands read one database from environment variables, as the lambdas
-  did.
+- The registry model and the command checks come in #709 and #711; until then the commands
+  read one database's address from environment variables, and from #707 its login from
+  `db-admin.yaml`.
 - A management container that is compromised gets the registry's SYKE and X-Road
   credentials as well as DBA.
 - A new kind of secret means deciding which UID may read it, and so which containers it
@@ -253,3 +307,5 @@ The secrets have their own tests (#707):
 - The owners and modes on the server are set by Ansible and checked only on the server, by
   `check_secrets`; CI tests the check and the kernel behaviour, not Ansible's settings.
 - A secret that two UIDs read is written once per UID.
+- `.env` still holds the development logins and keys, but only `make dev-secrets` reads
+  them; the code reads files, the same way in every environment.
