@@ -34,11 +34,15 @@ created and migrated.
 - No boto3. The services read no AWS service, and `database/db_helper.py` has no AWS
   Secrets Manager code: it stays only on the `aws` branch.
 - `WORKDIR /app`, `PYTHONDONTWRITEBYTECODE=1`.
+- The image keeps the repository's layout under `/app`: `backend/<path>` is at
+  `/app/<path>`. `services` is a package, with the service in `services/<name>/` and the
+  shared modules next to it (see "Shared modules and operator commands"), so the imports are
+  the same in the image and on the host. The development mounts use the same paths.
 - A fixed non-root user and group, UID and GID 10001.
 
 ## The command line
 
-The entry point is `python -m <name>`, with arguments parsed by argparse. The commands keep
+The entry point is `python -m services.<name>`, with arguments parsed by argparse. The commands keep
 the Lambda action names, so the two copies stay easy to compare. The one exception is
 `setup_db`, the Lambda's `create_db`: it takes the name of the function and of the operator
 target `make setup-db` ([0005](0005-database-credentials-per-tenant.md)).
@@ -87,18 +91,36 @@ in three points; their text is updated with the pull requests that implement the
 - The management services mount the rendered registry as well as `db-admin`. They see the
   tenants' SYKE and X-Road credentials, which are on the server anyway. The API still never
   mounts `db-admin`, and the deploy still fails if it does.
-- The registry model lives in a package of its own, `backend/services/tenants/`, which every
-  image that reads the registry copies in, as all images copy `database/`. It does not
-  belong to the API or to `database/`. db_manager exposes its commands as
-  `db_manager check_registry` and `db_manager render_registry`, run in the db_manager image.
-  `check_registry` also checks that `db-admin` and `db-su` list exactly the registry's
+- The registry model lives in a package of its own, `backend/services/tenants/`, a shared
+  module (see "Shared modules and operator commands") that every image that reads the
+  registry copies in, as all images copy `database/`. It does not belong to the API or to
+  `database/`. Its commands are `python -m services.tenants check` and `render`, run in the
+  db_manager image. `check` also checks that `db-admin` and `db-su` list exactly the registry's
   tenants, and, given `tofu output -json`, that the registry's addresses match the clusters.
 
 Every command that works on tenant databases first loads and checks the registry and its
-credential file, with the same code as `check_registry`. If any check fails, it touches no
+credential file, with the same code as `services.tenants check`. If any check fails, it touches no
 tenant. A tenant with an address is migrated and loaded whether it is enabled or not, so its
 schema stays current until it is offboarded; a tenant without an address is still being
 onboarded and is skipped.
+
+## Shared modules and operator commands
+
+Code that several images need, and that is not a service of its own, is a shared module of
+the `services` package: `services/secrets_helper.py` (#707) and `services/tenants/` (#709).
+Each is copied into every image that needs it, together with its commands, so a command is
+in more images than the ones that run it. A Compose service definition decides which image
+runs a command, and with which user, mounts and network. The operator commands run in the
+db_manager image, each from its own service definition with only the access it needs, so
+neither a new image nor a db_manager command is needed for them:
+
+| Command | Where it runs | Runs as | Mounts | Network |
+|---|---|---|---|---|
+| `python -m services.secrets_helper check` | server: deploy agent, Ansible | root, no capabilities | the secrets' source directory, read-only | none |
+| `python -m services.tenants check`, `render` | an operator's machine | the operator | the decrypted registry, `db-admin`, `db-su`, `tofu output -json` | none |
+
+db_manager's own command line keeps only the database commands. If the image's name becomes
+misleading, it can be renamed; nothing else depends on it.
 
 ## Isolation
 
@@ -141,9 +163,12 @@ So the tenant ids, the database addresses and the X-Road identifiers reach the s
 the registry, and no secret is an environment variable. The API holds no tenant secret, only
 its SHA-256 hash ([0004](0004-api-sign-in.md)).
 
-Our code reads secrets in one way: one loader in `database/` reads a named file from a
-directory, `/run/secrets` by default. The in-process tests call the same loader with the
-directory set to `secrets/` (below). No code reads a login or a key from an environment
+Our code reads secrets in one way: the shared module `services/secrets_helper.py` reads a
+named file from a directory, `/run/secrets` by default, with one function per secret, such
+as `read_dba_credentials` and `read_mml_apikey`. It is copied into every image that reads
+secrets. The database credentials are `UserCredentials`, the pydantic model of
+`database/db_helper.py`, which `get_connection_parameters` takes. The in-process tests call
+the same functions with the directory set to `secrets/` (below). No code reads a login or a key from an environment
 variable.
 
 The one exception is the ryhti_client Lambda, which stays in development and tests until
@@ -179,7 +204,7 @@ only difference between development, the tests and the server:
   the two differ;
 - `mml-apikey` from `MML_APIKEY`, and every other key in the same way;
 - from #711 on, `tenants.yaml`: a registry with the development tenant, rendered by
-  `db_manager render_registry`, the code that renders the server's registry. So
+  `python -m services.tenants render`, the code that renders the server's registry. So
   `TENANT_SECRET` is stored as its hash and checked by the same model; the plugin, run
   locally, sends the plain `TENANT_SECRET`.
 
@@ -192,15 +217,16 @@ would not be the server's.
 `db-su.yaml` is in the source directory only where `setup_db` runs: an operator's machine,
 development and tests.
 
-A secret mounted into services of two UIDs could not have one owner, so `check_secrets`
+A secret mounted into services of two UIDs could not have one owner, so the secrets check
 refuses that.
 
 ### Checking the server
 
 The modes on the server are set by Ansible, not by code the tests run, so the server checks
-them itself. `make check-secrets`, in the release's `Makefile` (#748), runs `db_manager
-check_secrets` as root without capabilities, which may enter the root-owned directory but
-not read the files, with the source directory mounted read-only and the release's
+them itself. `make check-secrets`, in the release's `Makefile` (#748), runs
+`python -m services.secrets_helper check` in the db_manager image, from its own service
+definition: as root without capabilities, which may enter the root-owned directory but not
+read the files, with no network, the source directory mounted read-only and the release's
 `docker compose config` as input. It reads only owners and modes, and fails, naming the
 file, if:
 
@@ -250,10 +276,11 @@ The secrets have their own tests (#707):
 
 - The test fixtures read the logins through the loader, from `secrets/`, not from `.env`.
 
-- `check_secrets` runs in-process on files in a temporary directory, and fails on each
+- The secrets check runs in-process on files in a temporary directory, and fails on each
   case of "Checking the server".
-- In `docker compose config`, every service drops all capabilities, and no secret file is
-  mounted into services of two UIDs.
+- In `docker compose config`, every management service drops all capabilities, and no
+  secret file is mounted into services of two UIDs. The development services that stand in
+  for the platform, such as the database container, are not ours to harden.
 - `test_services.py` copies `secrets/` to a temporary directory with the server's
   owners and modes, using sudo, and checks that UID 10001 reads its files and that UID 10002
   and root without capabilities cannot. It needs passwordless sudo and Linux, so it is
@@ -276,16 +303,18 @@ The secrets have their own tests (#707):
   `mml-apikey`; the maintenance database name as a setting; Compose secrets from a source
   directory; `make dev-secrets` and the git-ignored `secrets/`; the logins and keys out of
   the management services' test fixtures' environment, while the Lambda keeps its own;
-  `db_manager check_secrets`, tested against the development `docker compose config` and
+  `services/secrets_helper.py` with its `check` command, tested against the development
+  `docker compose config` and
   files in a temporary directory, as the server's Compose file (#717) and `Makefile`
   (#748) do not exist yet; `pydantic` and PyYAML in the services' `requirements.in`; the
-  secrets tests (see "Secrets"); the text of
+  secrets tests (see "Secrets"); `services` as a package, kept at its repository path in the
+  images; the text of
   [0005](0005-database-credentials-per-tenant.md) ("Admin accounts") and step 3 of the
   onboarding in [0003](0003-tenant-registry.md).
 - #706: the Object Storage endpoint and bucket in `config.env`, its keys in
   `object-storage.yaml` for the API.
-- #709: the registry model in `services/tenants/`; `check_registry` and `render_registry` on
-  db_manager; the text of [0003](0003-tenant-registry.md) ("Code"). Before #711.
+- #709: the registry model in `services/tenants/`, with `python -m services.tenants check`
+  and `render` run in the db_manager image; the text of [0003](0003-tenant-registry.md) ("Code"). Before #711.
 - #711: the tenant argument; every tenant with an address, enabled or not; the checks before
   any tenant is touched; the management services mount the rendered registry and `db-admin`;
   `make dev-secrets` writes the development registry;
@@ -314,7 +343,7 @@ The secrets have their own tests (#707):
 - A new kind of secret means deciding which UID may read it, and so which containers it
   goes into. Ansible then needs the owner of its file.
 - The owners and modes on the server are set by Ansible and checked only on the server, by
-  `check_secrets`; CI tests the check and the kernel behaviour, not Ansible's settings.
+  the secrets check; CI tests the check and the kernel behaviour, not Ansible's settings.
 - A secret that two UIDs read is written once per UID.
 - `.env` still holds the development logins and keys, but only `make dev-secrets` reads
   them; the code reads files, the same way in every environment.

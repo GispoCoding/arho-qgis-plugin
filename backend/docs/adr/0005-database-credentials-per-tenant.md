@@ -66,8 +66,10 @@ Each tenant cluster has two privileged accounts, used at different times:
 - DBA, our own role, created by SU with `CREATEROLE LOGIN`. It owns the schemas; migrations and
   code list loads run as it.
 
-Both are kept per tenant in `db-admin.<env>.yaml` in arho-deploy, encrypted with sops,
-under the same `tenant_id` as the registry, and never in the registry. SU is copied there from
+They are kept per tenant in two files in arho-deploy, encrypted with sops: SU in
+`db-su.<env>.yaml` and DBA in `db-admin.<env>.yaml`, each `{tenant_id: {user, password}}`
+under the same `tenant_id` as the registry, and never in the registry
+([0009](0009-management-images.md), "Secrets"). SU is copied there from
 `tofu output` when the cluster is created; the DBA password is generated then
 ([0003](0003-tenant-registry.md), onboarding). The DBA role has the same name in every cluster,
 so the migrations and grants are the same for all tenants, and a random password of its own in
@@ -76,14 +78,14 @@ each.
 SU never reaches the server. The setup runs from the operator's machine: `make setup-db
 tenant=<id>`, in this repository's `backend/new_infra/Makefile`, runs the existing `setup_db`
 of db_manager in its image, against the tenant's cluster over WireGuard, with SU from the
-local sops file. Because it runs as SU, it requires the checkout to be the commit of the
+locally decrypted `db-su` file. Because it runs as SU, it requires the checkout to be the commit of the
 platform's release, with no local changes (`check-release.sh`,
 [0007](0007-deploy-process.md)). Other work that needs SU is done by
 hand in the database, without scripts. A migration that would need SU fails until someone does
 that step by hand.
 
-The deploy places only the DBA credentials on the server, as a Docker Compose secret mounted
-into the management services alone. People never use the DBA password: Gispo staff have
+The deploy places only `db-admin` on the server, as a Docker Compose secret file mounted
+into the management services alone; `db-su` never leaves the operator's machine. People never use the DBA password: Gispo staff have
 personal logins that reach DBA rights through `SET ROLE`
 ([0008](0008-who-adds-database-users.md)).
 
