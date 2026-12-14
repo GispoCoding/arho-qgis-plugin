@@ -1,8 +1,9 @@
 -c ../../requirements.txt
 
-psycopg[binary]
-sqlalchemy
-geoalchemy2
-
 alembic
 alembic_utils
+geoalchemy2
+psycopg[binary]
+pydantic
+pyyaml
+sqlalchemy

@@ -25,13 +25,13 @@ from database import codes, enums, models
 from database.base import PROJECT_SRID
 from database.db_helper import (
     ConnectionParameters,
-    DbUser,
     get_connection_parameters,
     get_connection_string,
-    get_user_credentials,
 )
 from database.enums import AttributeValueDataType
+from dev_secrets import write_dev_secrets
 from services.db_manager import db_manager
+from services.secrets_helper import read_dba_credentials, read_su_credentials
 
 if TYPE_CHECKING:
     from geoalchemy2 import WKBElement
@@ -48,6 +48,14 @@ USE_DOCKER = (
 LOCAL_TZ = ZoneInfo("Europe/Helsinki")
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Write the secret files from .env before Compose starts (ADR 0009, "Secrets").
+
+    The tests read the logins from these files, as the services do.
+    """
+    write_dev_secrets()
+
+
 def pytest_addoption(parser, pluginmanager) -> None:
     parser.addoption(
         "--no-docker-mounts",
@@ -59,34 +67,37 @@ def pytest_addoption(parser, pluginmanager) -> None:
 
 @pytest.fixture(scope="session")
 def root_db_params() -> ConnectionParameters:
+    su = read_su_credentials()
     return {
         "host": os.environ.get("DB_INSTANCE_ADDRESS", ""),
         "port": os.environ.get("DB_INSTANCE_PORT", ""),
         "dbname": os.environ.get("DB_MAINTENANCE_NAME", ""),
-        "user": os.environ.get("SU_USER", ""),
-        "password": os.environ.get("SU_USER_PW", ""),
+        "user": su.user,
+        "password": su.password,
     }
 
 
 @pytest.fixture(scope="session")
 def main_db_params() -> ConnectionParameters:
+    dba = read_dba_credentials()
     return {
         "host": os.environ.get("DB_INSTANCE_ADDRESS", ""),
         "port": os.environ.get("DB_INSTANCE_PORT", ""),
         "dbname": os.environ.get("DB_MAIN_NAME", ""),
-        "user": os.environ.get("DBA_USER", ""),
-        "password": os.environ.get("DBA_USER", ""),
+        "user": dba.user,
+        "password": dba.password,
     }
 
 
 @pytest.fixture(scope="session")
 def main_db_params_with_root_user() -> ConnectionParameters:
+    su = read_su_credentials()
     return {
         "host": os.environ.get("DB_INSTANCE_ADDRESS", ""),
         "port": os.environ.get("DB_INSTANCE_PORT", ""),
         "dbname": os.environ.get("DB_MAIN_NAME", ""),
-        "user": os.environ.get("SU_USER", ""),
-        "password": os.environ.get("SU_USER_PW", ""),
+        "user": su.user,
+        "password": su.password,
     }
 
 
@@ -189,7 +200,7 @@ def is_responsive(params):
 
 @pytest.fixture
 def su_session() -> Generator[Session]:
-    user = get_user_credentials(DbUser.SU)
+    user = read_su_credentials()
     connection_parameters = get_connection_parameters(user)
     connection_string = get_connection_string(**connection_parameters)
     engine = sqlalchemy.create_engine(connection_string)
@@ -200,7 +211,7 @@ def su_session() -> Generator[Session]:
 
 @pytest.fixture(scope="session")
 def dba_connection_string() -> str:
-    user = get_user_credentials(DbUser.DBA)
+    user = read_dba_credentials()
     connection_parameters = get_connection_parameters(user)
     return get_connection_string(**connection_parameters)
 

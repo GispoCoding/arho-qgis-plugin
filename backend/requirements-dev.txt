@@ -109,6 +109,8 @@ ruff==0.16.5
     # via -r requirements-dev.in
 types-boto3==1.43.86
     # via -r requirements-dev.in
+types-pyyaml==6.0.12.20261206
+    # via -r requirements-dev.in
 types-requests==2.33.0.20260712
     # via -r requirements-dev.in
 types-s3transfer==0.16.0

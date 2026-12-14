@@ -4,16 +4,22 @@ include ./.env
 # requirements have changed.
 MANAGE = docker compose -f docker-compose.dev.yml run --rm --build
 
-dev-create-db:
+# Writes the secret files from .env (ADR 0009, "Secrets"). The targets that start
+# containers run it first.
+dev-secrets:
+	python dev_secrets.py
+
+dev-create-db: dev-secrets
 	@echo "Creating Hame database..."
 	$(MANAGE) db_manager setup_db
 
-dev-migrate-db:
+dev-migrate-db: dev-secrets
 	@echo "Migrating Hame database..."
 	$(MANAGE) db_manager migrate_db $(if $(version),--version $(version))
 
+# Runs in the database container that make up started, through its local socket.
 dev-users:
-	docker compose -f docker-compose.dev.yml run --rm -e PGPASSWORD=postgres db psql -U postgres -h db -c "\
+	docker compose -f docker-compose.dev.yml exec db psql -U postgres -c "\
 		CREATE ROLE admin LOGIN PASSWORD 'admin';\
 		GRANT arho_admin TO admin;\
 		CREATE ROLE rw_user LOGIN PASSWORD 'rw_user';\
@@ -26,7 +32,7 @@ dev-populate-test-data:
 	@echo "Populating database with test data..."
 	docker compose -f docker-compose.dev.yml run --rm db pg_restore -h db -d hame -U postgres --disable-triggers /opt/pg_backups/sample_data.dump
 
-dev-koodistot:
+dev-koodistot: dev-secrets
 	@echo "Loading Koodistot data..."
 	$(MANAGE) koodistot_loader
 	$(MANAGE) mml_loader
@@ -57,10 +63,10 @@ dev-ryhti-import-wfs-region:
 pytest-fail:
 	pytest --maxfail=1
 
-up:
+up: dev-secrets
 	docker compose -f docker-compose.dev.yml up -d
 
-dev-debug-ryhti:
+dev-debug-ryhti: dev-secrets
 	@echo "Starting ryhti_client with debugpy on port 5679..."
 	docker compose -f docker-compose.dev.yml -f docker-compose.debug.yml up -d --force-recreate ryhti_client
 
@@ -70,17 +76,17 @@ stop:
 down:
 	docker compose -f docker-compose.dev.yml down -v
 
-revision:
-	DBA_USER=$(DBA_USER) \
-	DBA_USER_PW=$(DBA_USER_PW) \
+revision: dev-secrets
+	SECRETS_DIR=$(SECRETS_DIR) \
+	TENANT_ID=$(TENANT_ID) \
 	DB_MAIN_NAME=$(DB_MAIN_NAME) \
 	DB_INSTANCE_ADDRESS=$(DB_INSTANCE_ADDRESS) \
 	DB_INSTANCE_PORT=$(DB_INSTANCE_PORT) \
 	alembic revision --autogenerate -m "$(name)"
 
-downgrade:
-	DBA_USER=$(DBA_USER) \
-	DBA_USER_PW=$(DBA_USER_PW) \
+downgrade: dev-secrets
+	SECRETS_DIR=$(SECRETS_DIR) \
+	TENANT_ID=$(TENANT_ID) \
 	DB_MAIN_NAME=$(DB_MAIN_NAME) \
 	DB_INSTANCE_ADDRESS=$(DB_INSTANCE_ADDRESS) \
 	DB_INSTANCE_PORT=$(DB_INSTANCE_PORT) \

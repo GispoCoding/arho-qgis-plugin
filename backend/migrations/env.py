@@ -10,7 +10,8 @@ from sqlalchemy import create_engine
 # *ALL* sqlalchemy models have to be imported so that alembic detects all tables
 from database.base import Base
 from database.codes import *  # noqa
-from database.db_helper import DbUser, get_connection_parameters, get_connection_string, get_user_credentials
+from database.db_helper import get_connection_parameters, get_connection_string
+from services.secrets_helper import read_dba_credentials
 from database.functions import functions
 from database.models import *  # noqa
 from database.triggers import (
@@ -130,9 +131,8 @@ def include_name(name, type_, parent_names):
 # adapted from
 # http://allan-simon.github.io/blog/posts/python-alembic-with-environment-variables/
 def get_url():
-    """Allow passing connection params to alembic, or use env values as fallback."""
-    dba_credentials = get_user_credentials(DbUser.DBA)
-    connection_parameters = get_connection_parameters(dba_credentials, os.environ["DB_MAIN_NAME"])
+    """The DBA login from its secret file, the rest of the connection from settings."""
+    connection_parameters = get_connection_parameters(read_dba_credentials(), os.environ["DB_MAIN_NAME"])
     return get_connection_string(**connection_parameters)
 
 
@@ -177,7 +177,7 @@ def run_migrations_online() -> None:
     connection_parameters = config.attributes.get("connection_parameters", {})
     if not connection_parameters:
         connection_parameters = get_connection_parameters(
-            get_user_credentials(DbUser.DBA), os.environ["DB_MAIN_NAME"]
+            read_dba_credentials(), os.environ["DB_MAIN_NAME"]
         )
     connectable = create_engine(get_connection_string(**connection_parameters))
 

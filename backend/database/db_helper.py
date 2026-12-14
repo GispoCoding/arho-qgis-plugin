@@ -4,6 +4,8 @@ import os
 from enum import Enum
 from typing import TypedDict
 
+from pydantic import BaseModel, ConfigDict, Field
+
 
 class ConnectionParameters(TypedDict):
     host: str
@@ -13,9 +15,16 @@ class ConnectionParameters(TypedDict):
     password: str
 
 
-class UserCredentials(TypedDict):
-    username: str
-    password: str
+class UserCredentials(BaseModel):
+    """A database user and its password.
+
+    Unknown fields are errors, as in the secret files (ADR 0009).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    user: str = Field(min_length=1)
+    password: str = Field(min_length=1)
 
 
 class DbUser(Enum):
@@ -23,12 +32,14 @@ class DbUser(Enum):
     SU = "su"
 
 
+# Only the ryhti_client Lambda reads credentials from the environment, until #708
+# removes it. Everything else reads them from files (secrets_helper).
 local_user_credentials = {
-    DbUser.DBA: UserCredentials(username=username, password=password)
+    DbUser.DBA: UserCredentials(user=username, password=password)
     if (username := os.environ.get("DBA_USER"))
     and (password := os.environ.get("DBA_USER_PW"))
     else None,
-    DbUser.SU: UserCredentials(username=username, password=password)
+    DbUser.SU: UserCredentials(user=username, password=password)
     if (username := os.environ.get("SU_USER"))
     and (password := os.environ.get("SU_USER_PW"))
     else None,
@@ -63,8 +74,8 @@ def get_connection_parameters(
         "host": os.environ["DB_INSTANCE_ADDRESS"],
         "port": os.environ["DB_INSTANCE_PORT"],
         "dbname": db_name,
-        "user": user_credentials["username"],
-        "password": user_credentials["password"],
+        "user": user_credentials.user,
+        "password": user_credentials.password,
     }
 
 

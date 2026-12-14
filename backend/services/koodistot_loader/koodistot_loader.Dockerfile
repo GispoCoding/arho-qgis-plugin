@@ -12,8 +12,12 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.
 # Copy database python package
 COPY database database
 
+# The services package keeps the repository's layout, so that the imports are the same
+# in the image and on the host: the service, and the secrets helper (ADR 0009)
+COPY services/__init__.py services/secrets_helper.py services/
+
 # Copy service code
-COPY services/koodistot_loader koodistot_loader
+COPY services/koodistot_loader services/koodistot_loader
 
 USER 10001:10001
-ENTRYPOINT ["python", "-m", "koodistot_loader"]
+ENTRYPOINT ["python", "-m", "services.koodistot_loader"]

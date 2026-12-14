@@ -1,0 +1,5 @@
+# The server's db_manager: the DBA login only, never the SU login (ADR 0005).
+services:
+  db_manager:
+    secrets: !override
+      - db-admin.yaml

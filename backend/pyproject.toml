@@ -62,7 +62,7 @@ unfixable = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["database", "ryhti_client"]
+known-first-party = ["database", "ryhti_client", "services"]
 combine-as-imports = true
 split-on-trailing-comma = false
 

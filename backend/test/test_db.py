@@ -411,7 +411,7 @@ def fake_rds_master_params(
     monkeypatch.setattr(
         db_manager,
         "dba_user_credentials",
-        UserCredentials(username=FAKE_RDS_DBA, password=FAKE_RDS_PASSWORD),
+        lambda: UserCredentials(user=FAKE_RDS_DBA, password=FAKE_RDS_PASSWORD),
     )
 
     yield {**root_db_params, "user": FAKE_RDS_MASTER, "password": FAKE_RDS_PASSWORD}

@@ -1,9 +1,10 @@
 -c ../../requirements.txt
 
-psycopg[binary]
-sqlalchemy
 geoalchemy2
-
-requests
+psycopg[binary]
+pydantic
 pygml
+pyyaml
+requests
 shapely
+sqlalchemy

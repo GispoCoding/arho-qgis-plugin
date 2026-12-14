@@ -12,12 +12,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 # SQLAlchemy needs all the models to be imported to make relationships mapper to work
 from database import codes, models  # pyright: ignore[reportUnusedImport] # noqa: F401
-from database.db_helper import (
-    DbUser,
-    get_connection_parameters,
-    get_connection_string,
-    get_user_credentials,
-)
+from database.db_helper import get_connection_parameters, get_connection_string
+from services.secrets_helper import read_dba_credentials
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -30,10 +26,6 @@ Tarmo lambda functions
 """
 
 LOGGER = logging.getLogger()
-
-user_credentials = get_user_credentials(
-    DbUser.DBA
-)  # Get DB credentials once at cold start.
 
 type CodeDict = dict[str, Any]
 type CodeValue = str
@@ -288,7 +280,7 @@ def load_codes(
 ) -> None:
     """Load the code lists into the main database."""
     connection_params = get_connection_parameters(
-        user_credentials, os.environ["DB_MAIN_NAME"]
+        read_dba_credentials(), os.environ["DB_MAIN_NAME"]
     )
     connection_string = get_connection_string(**connection_params)
     loader = KoodistotLoader(

@@ -3,15 +3,33 @@ name: arho
 volumes:
   postgis-data:
 
+# The services read their secrets as files in /run/secrets (ADR 0009, "Secrets").
+# make dev-secrets writes SECRETS_DIR from .env; on the server Ansible writes it.
+secrets:
+  db-admin.yaml:
+    file: ${SECRETS_DIR:-./secrets}/db-admin.yaml
+  db-su.yaml:
+    file: ${SECRETS_DIR:-./secrets}/db-su.yaml
+  mml-apikey:
+    file: ${SECRETS_DIR:-./secrets}/mml-apikey
+  postgres-user:
+    file: ${SECRETS_DIR:-./secrets}/postgres-user
+  postgres-password:
+    file: ${SECRETS_DIR:-./secrets}/postgres-password
+
 services:
   db:
     image: postgis/postgis:17-master
     ports:
       - ${DB_INSTANCE_PORT:-5434}:5432
+    # The container stands in for the cluster: its SU login is the one in db-su.yaml.
     environment:
       - POSTGRES_DB=${DB_MAINTENANCE_NAME}
-      - POSTGRES_USER=${SU_USER}
-      - POSTGRES_PASSWORD=${SU_USER_PW}
+      - POSTGRES_USER_FILE=/run/secrets/postgres-user
+      - POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password
+    secrets:
+      - postgres-user
+      - postgres-password
     volumes:
       - postgis-data:/var/lib/postgresql/data
       - ./pg_dumps:/opt/pg_backups
@@ -28,11 +46,14 @@ services:
     environment:
       - DB_INSTANCE_ADDRESS=db
       - DB_INSTANCE_PORT=5432
-      - DBA_USER=${DBA_USER}
-      - DBA_USER_PW=${DBA_USER_PW}
+    # setup_db needs the SU login. The server has only db-admin.yaml (ADR 0005).
+    secrets:
+      - db-admin.yaml
+      - db-su.yaml
     volumes:
-      - ./services/db_manager:/app/db_manager:ro
+      - ./services/db_manager:/app/services/db_manager:ro
       - ./database:/app/database:ro
+      - ./services/secrets_helper.py:/app/services/secrets_helper.py:ro
       - ./migrations:/app/migrations:ro
 
   koodistot_loader:
@@ -45,9 +66,12 @@ services:
     environment:
       - DB_INSTANCE_ADDRESS=db
       - DB_INSTANCE_PORT=5432
+    secrets:
+      - db-admin.yaml
     volumes:
-      - ./services/koodistot_loader:/app/koodistot_loader:ro
+      - ./services/koodistot_loader:/app/services/koodistot_loader:ro
       - ./database:/app/database:ro
+      - ./services/secrets_helper.py:/app/services/secrets_helper.py:ro
 
   ryhti_client:
     build:
@@ -101,13 +125,16 @@ services:
     environment:
       - DB_INSTANCE_ADDRESS=db
       - DB_INSTANCE_PORT=5432
-      - MML_APIKEY
+    secrets:
+      - db-admin.yaml
+      - mml-apikey
     # The MML zip is unpacked into /tmp.
     tmpfs:
       - /tmp
     volumes:
-      - ./services/mml_loader:/app/mml_loader:ro
+      - ./services/mml_loader:/app/services/mml_loader:ro
       - ./database:/app/database:ro
+      - ./services/secrets_helper.py:/app/services/secrets_helper.py:ro
 
   mock_xroad:
     image: mockserver/mockserver:latest

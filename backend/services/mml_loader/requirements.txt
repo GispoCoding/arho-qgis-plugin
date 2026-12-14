@@ -4,6 +4,10 @@
 #
 #    pip-compile services/mml_loader/requirements.in
 #
+annotated-types==0.8.0
+    # via
+    #   -c requirements.txt
+    #   pydantic
 certifi==2026.7.22
     # via
     #   -c requirements.txt
@@ -44,7 +48,19 @@ psycopg-binary==3.3.5
     # via
     #   -c requirements.txt
     #   psycopg
+pydantic==2.13.5
+    # via
+    #   -c requirements.txt
+    #   -r services/mml_loader/requirements.in
+pydantic-core==2.46.5
+    # via
+    #   -c requirements.txt
+    #   pydantic
 pygml==0.3.2
+    # via
+    #   -c requirements.txt
+    #   -r services/mml_loader/requirements.in
+pyyaml==6.0.3
     # via
     #   -c requirements.txt
     #   -r services/mml_loader/requirements.in
@@ -64,7 +80,14 @@ sqlalchemy==2.0.52
 typing-extensions==4.16.0
     # via
     #   -c requirements.txt
+    #   pydantic
+    #   pydantic-core
     #   sqlalchemy
+    #   typing-inspection
+typing-inspection==0.4.4
+    # via
+    #   -c requirements.txt
+    #   pydantic
 urllib3==2.7.0
     # via
     #   -c requirements.txt

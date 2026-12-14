@@ -5,10 +5,13 @@ import gzip
 import inspect
 import json
 import os
+import shutil
 import subprocess
+import sys
 import uuid
 from datetime import date
 from http import HTTPStatus
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -21,11 +24,12 @@ from sqlalchemy import delete
 
 from database import codes, models
 from database.base import PROJECT_SRID
+from services.secrets_helper import secret_mounts, secrets_dir
 
 from .conftest import deepcompare
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping, Sequence
 
     from pytest_docker.plugin import Services
     from sqlalchemy.orm import Session
@@ -52,18 +56,26 @@ def run_management(
     ]
 
     def _run(
-        service: str, *args: str, without_su_login: bool = False, exit_code: int = 0
+        service: str,
+        *args: str,
+        without_su_login: bool = False,
+        run_options: Sequence[str] = (),
+        env: Mapping[str, str] | None = None,
+        exit_code: int = 0,
     ) -> str:
-        # The server has the DBA login but never the SU login (ADR 0005). An empty
-        # variable counts as missing.
-        env_options = (
-            ["--env=SU_USER=", "--env=SU_USER_PW="] if without_su_login else []
+        # The server has the DBA login but never the SU login (ADR 0005), so its
+        # db_manager mounts only db-admin.yaml.
+        files = (
+            [f"--file={Path(__file__).parent / 'docker-compose.without-su.yml'}"]
+            if without_su_login
+            else []
         )
         result = subprocess.run(  # noqa: S603  # a fixed command, no outside input
-            [*compose, "run", "--rm", *env_options, service, *args],
+            [*compose, *files, "run", "--rm", *run_options, service, *args],
             capture_output=True,
             text=True,
             check=False,
+            env={**os.environ, **(env or {})},
         )
         output = result.stdout + result.stderr
         assert result.returncode == exit_code, output
@@ -170,7 +182,96 @@ def test_db_manager_setup_db_fails_without_the_su_login(
         "db_manager", "setup_db", without_su_login=True, exit_code=1
     )
 
-    assert "Credentials for user DbUser.SU are not set" in output
+    assert "The secret db-su.yaml is missing" in output
+
+
+MANAGEMENT_SERVICES = ("db_manager", "koodistot_loader", "mml_loader")
+
+
+def test_management_services_are_hardened_and_keep_their_secrets_apart(
+    docker_compose_command: str,
+    docker_compose_file: list[str],
+    docker_compose_project_name: str,
+) -> None:
+    """The hardening of ADR 0009 ("Isolation"), and one UID for each secret file.
+
+    The services that stand in for the platform, such as the database container, are
+    left out.
+    """
+    result = subprocess.run(  # noqa: S603  # a fixed command, no outside input
+        [
+            *docker_compose_command.split(),
+            *(f"--file={file}" for file in docker_compose_file),
+            f"--project-name={docker_compose_project_name}",
+            "--profile=management",
+            "config",
+            "--format=json",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    config = json.loads(result.stdout)
+
+    for name in MANAGEMENT_SERVICES:
+        service = config["services"][name]
+        assert service["cap_drop"] == ["ALL"], name
+        assert service["security_opt"] == ["no-new-privileges:true"], name
+        assert service["read_only"] is True, name
+        assert service["user"] == "10001:10001", name
+    _, problems = secret_mounts(config, MANAGEMENT_SERVICES)
+    assert problems == []
+
+
+def sudo(*args: str) -> None:
+    subprocess.run(["sudo", "-n", *args], check=True)  # noqa: S603, S607  # fixed commands
+
+
+def can_sudo() -> bool:
+    return (
+        sys.platform == "linux"
+        and subprocess.run(
+            ["sudo", "-n", "true"],  # noqa: S607  # sudo from the PATH
+            capture_output=True,
+            check=False,
+        ).returncode
+        == 0
+    )
+
+
+@pytest.mark.skipif(
+    not can_sudo(),
+    reason="Needs Linux and passwordless sudo to give the files to other users. "
+    "Docker Desktop does not apply the host's owners and modes to mounted files.",
+)
+def test_secret_files_with_the_servers_owners_and_modes(
+    run_management: Callable[..., str], tmp_path: Path
+) -> None:
+    """The secret files as on the server: owned by 10001, mode 0400 (ADR 0009).
+
+    db_manager, as 10001, reads them. UID 10002 and root without capabilities do not.
+    """
+    source = tmp_path / "secrets"
+    shutil.copytree(secrets_dir(), source)
+    files = [str(path) for path in source.iterdir()]
+    sudo("chown", "10001:10001", *files)
+    sudo("chmod", "0400", *files)
+    env = {"SECRETS_DIR": str(source)}
+    try:
+        run_management("db_manager", "migrate_db", without_su_login=True, env=env)
+        for user in ("10002:10002", "0:0"):
+            output = run_management(
+                "db_manager",
+                "migrate_db",
+                without_su_login=True,
+                run_options=[f"--user={user}"],
+                env=env,
+                exit_code=1,
+            )
+            assert "The secret db-admin.yaml cannot be read by UID" in output, user
+    finally:
+        # Give the files back, so that pytest can remove the directory.
+        sudo("chown", f"{os.getuid()}:{os.getgid()}", *files)
 
 
 @pytest.mark.skip(
