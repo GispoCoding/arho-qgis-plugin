@@ -2,9 +2,9 @@ name: arho
 
 # Overrides for debugging the ryhti_client lambda from VS Code.
 # Usage:
-#   docker compose -f docker-compose.dev.yml -f docker-compose.debug.yml up -d ryhti_client
-# or:
 #   make dev-debug-ryhti
+# or, after make dev-secrets has written the secret files that the db container mounts:
+#   docker compose -f docker-compose.dev.yml -f docker-compose.debug.yml up -d ryhti_client
 #
 # Then attach VS Code using the "backend: attach to ryhti_client (docker)" launch config of arho.code-workspace.
 

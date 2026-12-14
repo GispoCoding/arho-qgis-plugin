@@ -1,2 +1,4 @@
 **/__pycache__/
 **/.pytest_cache/
+# Development secrets (ADR 0009): never in a build context
+secrets/

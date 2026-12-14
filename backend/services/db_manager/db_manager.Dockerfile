@@ -12,12 +12,16 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.
 # Copy database python package
 COPY database database
 
+# The services package keeps the repository's layout, so that the imports are the same
+# in the image and on the host: the service, and the secrets helper (ADR 0009)
+COPY services/__init__.py services/secrets_helper.py services/
+
 # Alembic configuration and migrations
 COPY alembic.ini ./
 COPY migrations migrations
 
 # Copy service code
-COPY services/db_manager db_manager
+COPY services/db_manager services/db_manager
 
 USER 10001:10001
-ENTRYPOINT ["python", "-m", "db_manager"]
+ENTRYPOINT ["python", "-m", "services.db_manager"]

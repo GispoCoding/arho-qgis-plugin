@@ -5,10 +5,14 @@ services:
   management:
     profiles:
       - management
-    # Compose reads .env only for ${...} in its files: this puts the values into the
-    # container.
-    env_file:
-      - .env
+    # Only the settings that are not secret. The secrets are files (ADR 0009,
+    # "Secrets"), listed under each service.
+    environment:
+      - DB_MAIN_NAME=${DB_MAIN_NAME}
+      - DB_MAINTENANCE_NAME=${DB_MAINTENANCE_NAME:-}
+      - TENANT_ID=${TENANT_ID}
+    # The image's user, stated here so that check_secrets can check the owners.
+    user: "10001:10001"
     depends_on:
       - db
     cap_drop:

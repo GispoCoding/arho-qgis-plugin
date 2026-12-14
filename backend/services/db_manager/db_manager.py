@@ -4,6 +4,7 @@ import argparse
 import logging
 import os
 from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -18,11 +19,11 @@ from psycopg.sql import SQL, Identifier, Literal
 from sqlalchemy import create_engine
 
 from database.db_helper import (
-    DbUser,
+    UserCredentials,
     get_connection_parameters,
     get_connection_string,
-    get_user_credentials,
 )
+from services.secrets_helper import read_dba_credentials, read_su_credentials
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
@@ -34,8 +35,21 @@ Hame-ryhti database manager, adapted from Tarmo db_manager.
 LOGGER = logging.getLogger()
 
 
-# The DBA login is on every server. The SU login is not, so only setup_db reads it.
-dba_user_credentials = get_user_credentials(DbUser.DBA)
+# The name of the cluster's maintenance database (ADR 0009). UpCloud's is defaultdb.
+DEFAULT_MAINTENANCE_DB_NAME = "defaultdb"
+
+
+@cache
+def dba_user_credentials() -> UserCredentials:
+    """The DBA login, which is on every server.
+
+    The SU login is not, so only setup_db reads it.
+    """
+    return read_dba_credentials()
+
+
+def maintenance_db_name() -> str:
+    return os.environ.get("DB_MAINTENANCE_NAME") or DEFAULT_MAINTENANCE_DB_NAME
 
 
 def database_exists(conn: psycopg.Connection, db_name: str) -> bool:
@@ -51,7 +65,7 @@ def create_dba_user_if_not_exists(conn: psycopg.Connection) -> None:
     if (
         conn.execute(
             SQL("SELECT 1 FROM pg_roles WHERE rolname = {username}").format(
-                username=Literal(dba_user_credentials["username"])
+                username=Literal(dba_user_credentials().user)
             )
         ).fetchone()
         is not None
@@ -63,8 +77,8 @@ def create_dba_user_if_not_exists(conn: psycopg.Connection) -> None:
         SQL(
             "CREATE ROLE {username} WITH CREATEROLE LOGIN ENCRYPTED PASSWORD {password}"
         ).format(
-            username=Identifier(dba_user_credentials["username"]),
-            password=Literal(dba_user_credentials["password"]),
+            username=Identifier(dba_user_credentials().user),
+            password=Literal(dba_user_credentials().password),
         )
     )
     conn.commit()
@@ -84,7 +98,7 @@ def grant_dba_role_to_su_user(conn: psycopg.Connection) -> None:
     """
     conn.execute(
         SQL("GRANT {dba_user} TO CURRENT_USER WITH SET TRUE").format(
-            dba_user=Identifier(dba_user_credentials["username"])
+            dba_user=Identifier(dba_user_credentials().user)
         )
     )
     conn.commit()
@@ -102,7 +116,7 @@ def as_dba_user(conn: psycopg.Connection) -> Generator[None]:
     """
     conn.execute(
         SQL("SET ROLE {dba_user}").format(
-            dba_user=Identifier(dba_user_credentials["username"])
+            dba_user=Identifier(dba_user_credentials().user)
         )
     )
     try:
@@ -125,7 +139,7 @@ def create_db_if_not_exists(conn: psycopg.Connection, db_name: str) -> None:
         cur.execute(
             SQL("CREATE DATABASE {db_name} OWNER {dba_user}").format(
                 db_name=Identifier(db_name),
-                dba_user=Identifier(dba_user_credentials["username"]),
+                dba_user=Identifier(dba_user_credentials().user),
             )
         )
     conn.autocommit = original_autocommit
@@ -140,7 +154,7 @@ def configure_db_permissions(conn: psycopg.Connection) -> None:
     """
     conn.execute(
         SQL("REVOKE ALL ON DATABASE {db_name} FROM PUBLIC").format(
-            db_name=Identifier(os.environ["DB_MAINTENANCE_NAME"])
+            db_name=Identifier(maintenance_db_name())
         )
     )
     with as_dba_user(conn):
@@ -152,7 +166,7 @@ def configure_db_permissions(conn: psycopg.Connection) -> None:
         conn.execute(SQL("REVOKE CREATE ON SCHEMA public FROM PUBLIC"))
         conn.execute(
             SQL("GRANT ALL ON SCHEMA public TO {dba_user}").format(
-                dba_user=Identifier(dba_user_credentials["username"])
+                dba_user=Identifier(dba_user_credentials().user)
             )
         )
     conn.commit()
@@ -221,7 +235,7 @@ def migrate_db(version: str | None = None) -> None:
     raises CommandError.
     """
     connection_params = get_connection_parameters(
-        dba_user_credentials, os.environ["DB_MAIN_NAME"]
+        dba_user_credentials(), os.environ["DB_MAIN_NAME"]
     )
     alembic_cfg = Config(Path("alembic.ini"))
     alembic_cfg.attributes["connection_parameters"] = connection_params
@@ -276,13 +290,12 @@ def migrate_db(version: str | None = None) -> None:
 
 def setup_db() -> None:
     """Create the DBA user and the main database, and install PostGIS in it."""
-    su_user_credentials = get_user_credentials(DbUser.SU)
-    maintenance_db_name = os.environ["DB_MAINTENANCE_NAME"]
+    su_user_credentials = read_su_credentials()
     main_db_name = os.environ["DB_MAIN_NAME"]
 
     # Connect to maintenance db to create DBA user and main db
     with psycopg.connect(
-        **get_connection_parameters(su_user_credentials, maintenance_db_name)
+        **get_connection_parameters(su_user_credentials, maintenance_db_name())
     ) as su_connection_to_maintenance_db:
         create_dba_user_if_not_exists(su_connection_to_maintenance_db)
         grant_dba_role_to_su_user(su_connection_to_maintenance_db)
@@ -292,9 +305,7 @@ def setup_db() -> None:
     with psycopg.connect(
         **get_connection_parameters(su_user_credentials, main_db_name)
     ) as su_connection_to_main_db:
-        install_postgis_extension(
-            su_connection_to_main_db, su_user_credentials["username"]
-        )
+        install_postgis_extension(su_connection_to_main_db, su_user_credentials.user)
         configure_db_permissions(su_connection_to_main_db)
 
 

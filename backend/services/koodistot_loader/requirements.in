@@ -1,7 +1,8 @@
 -c ../../requirements.txt
 
-psycopg[binary]
-sqlalchemy
 geoalchemy2
-
+psycopg[binary]
+pydantic
+pyyaml
 requests
+sqlalchemy

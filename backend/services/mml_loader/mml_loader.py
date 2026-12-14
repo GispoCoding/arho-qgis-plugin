@@ -20,13 +20,8 @@ from sqlalchemy.orm import sessionmaker
 # SQLAlchemy needs all the models to be imported to make relationships mapper to work
 from database import codes, models  # noqa: F401 # pyright: ignore[reportUnusedImport]
 from database.codes import AdministrativeRegion, Municipality
-from database.db_helper import (
-    DbUser,
-    get_connection_parameters,
-    get_connection_string,
-    get_secret,
-    get_user_credentials,
-)
+from database.db_helper import get_connection_parameters, get_connection_string
+from services.secrets_helper import read_dba_credentials, read_mml_apikey
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -39,10 +34,6 @@ geometries, adapted from Tarmo lambda functions
 """
 
 LOGGER = logging.getLogger()
-
-user_credentials = get_user_credentials(
-    DbUser.DBA
-)  # Get DB credentials once at cold start.
 
 
 def gml_polygons_to_multipolygon(gml_polygons: list[str]) -> MultiPolygon:
@@ -231,10 +222,10 @@ class MMLLoader:
 
 def load_geometries() -> None:
     """Load the geometries of the regions and municipalities into the main database."""
-    api_key = get_secret("MML_APIKEY")
+    api_key = read_mml_apikey()
 
     connection_params = get_connection_parameters(
-        user_credentials, os.environ["DB_MAIN_NAME"]
+        read_dba_credentials(), os.environ["DB_MAIN_NAME"]
     )
     loader = MMLLoader(get_connection_string(**connection_params), api_key=api_key)
     LOGGER.info("Getting objects...")
