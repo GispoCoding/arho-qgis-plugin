@@ -14,7 +14,8 @@ repos:
         args: [--markdown-linebreak-ext=md]
       - id: end-of-file-fixer
       - id: check-yaml
-        exclude: docker-compose.clear-mounts.yml # yaml check don't like !reset tag
+        # It does not know Compose's !reset and !override tags.
+        exclude: docker-compose\.(clear-mounts|without-su)\.yml$
       - id: check-added-large-files
       - id: mixed-line-ending
 
@@ -71,6 +72,9 @@ repos:
       - id: mypy
         name: mypy (backend)
         files: ^backend/
+        # The Lambda copies of the management services are kept for reference only and
+        # are not built or run on main (ADR 0009). ryhti_client leaves mypy with #703.
+        exclude: ^backend/lambdas/(db_manager|koodistot_loader|mml_loader)/
         args:
           - --ignore-missing-imports
           - --scripts-are-modules
@@ -87,6 +91,7 @@ repos:
           # the SQLAlchemy it runs on. SQLAlchemy 2.1 types result rows differently.
           - sqlalchemy==2.0.52
           - types-boto3
+          - types-PyYAML
           - types-requests
           - types-shapely
           - types-simplejson
