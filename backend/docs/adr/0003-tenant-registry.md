@@ -120,8 +120,8 @@ with the Make targets of this repository. Nothing is pushed until the tenant wor
 2. `make tf-plan`, check that exactly one new cluster appears with the right name and size,
    then `make tf-apply`.
 3. From `tofu output`, put the address into the registry entry and the SU credentials into
-   `db-admin.<env>.yaml`. Generate the DBA password into the same `db-admin` entry
-   ([0005](0005-database-credentials-per-tenant.md)).
+   the tenant's entry in `db-su.<env>.yaml`. Generate the DBA password into its entry in
+   `db-admin.<env>.yaml` ([0005](0005-database-credentials-per-tenant.md)).
 4. `make setup-db tenant=<id>` over WireGuard. As SU it creates the DBA role, the database
    and PostGIS, then as DBA it migrates the database to the head of the release that the
    platform runs, which proves that SU, DBA and the address are right. Its checkout is that
@@ -155,7 +155,7 @@ with it, and the steps repeated from step 3.
 2. Take a final `pg_dump` to Object Storage ([transition plan](../transition-plan.md) decision 10) and agree its retention
    with the customer.
 3. Set `termination_protection: false` and apply.
-4. Remove the entry and its `db-admin` entry, and apply with the destroy flag.
+4. Remove the entry and its `db-admin` and `db-su` entries, and apply with the destroy flag.
 
 ## Consequences
 

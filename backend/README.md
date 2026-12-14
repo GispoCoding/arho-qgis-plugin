@@ -65,6 +65,12 @@ The commands below run in `backend/`.
 4. `pre-commit install` (once, at the repository root)
 5. Copy `.env.dev` to `.env`. This file contains example environment variables used in development.
 
+> The services never read passwords or API keys from the environment: they read them as
+> files in `/run/secrets`, as on the server. `make dev-secrets` writes these files into
+> `secrets/` (`SECRETS_DIR`, ignored by git) from your `.env`, and the `dev-*` targets and
+> `make up` run it first, so `.env` stays the one file you edit. If you created your `.env`
+> before this change, add `TENANT_ID` and `SECRETS_DIR` from `.env.dev` to it.
+
 If you also want to test Ryhti API client, you have to
 
 6. Register to [SYKE API portal](https://api-developer.ymparisto.fi) and subscribe to their Ryhti product. Your subscription details will contain your Ryhti API key.
@@ -73,11 +79,11 @@ If you also want to test Ryhti API client, you have to
 If you also want to import municipality and region boundaries from [MML](https://www.maanmittauslaitos.fi/), you have to
 
 8. Register to [MML](https://www.maanmittauslaitos.fi/rajapinnat/api-avaimen-ohje) and create a new API key for MML APIs.
-9. Insert your MML API key at MML_APIKEY line in `.env` file. Do *not* modify `.env.dev`, it is committed in github and should only contain public example data, not your actual api key.
+9. Insert your MML API key at MML_APIKEY line in `.env` file. Do *not* modify `.env.dev`, it is committed in github and should only contain public example data, not your actual api key. `make dev-secrets` writes it into `secrets/mml-apikey`, where mml_loader reads it.
 
 To start and create a database:
 
-10. Start the development containers with `make up` (or `docker-compose -f docker-compose.dev.yml up -d`).
+10. Start the development containers with `make up`. It writes the secret files first; if you run `docker compose -f docker-compose.dev.yml up -d` yourself, run `make dev-secrets` before it, or Compose stops because the secret files do not exist.
 11. Setup the database with `make dev-setup-db`. This will migrate the database, setup dev users and populate national code tables from [koodistot.suomi.fi](https://koodistot.suomi.fi). (If you have not specified an MML API key, code tables will be populated, but municipality and regional geometries will be left empty, and you will get an error telling you that MML API key is missing.)
 
 > The management services db_manager, koodistot_loader and mml_loader run one command and exit, so `make up` does not start them. `make dev-create-db`, `make dev-migrate-db` (add `version=<revision>` to migrate up or down to a given revision, or `version=+1` or `version=-1` to step) and `make dev-koodistot` run them with `docker compose run --rm`, and rebuild their images when needed.
@@ -210,16 +216,16 @@ all_versioned_tables = [
 
 
 ### Data backup and restore
-To back up the database data, use the following command:
+To back up the database data, run `pg_dump` in the running database container:
 ```shell
-docker compose -f docker-compose.dev.yml run --rm db pg_dump -h db -d hame -U postgres --data-only --schema=codes --schema=hame -Fc -f /opt/pg_backups/sample_data.dump
+docker compose -f docker-compose.dev.yml exec db pg_dump -d hame -U postgres --data-only --schema=codes --schema=hame -Fc -f /opt/pg_backups/sample_data.dump
 ```
 
 The backup folder on the server `/opt/pg_backups` is mounted to the host machine's `./pg_dumps` folder, so you can find the backup file `data.dump` in the `pg_dumps` folder on your host machine.
 
 To restore the database data, use:
 ```shell
-docker compose -f docker-compose.dev.yml run --rm db pg_restore -h db -d hame -U postgres --disable-triggers /opt/pg_backups/sample_data.dump
+docker compose -f docker-compose.dev.yml exec db pg_restore -d hame -U postgres --disable-triggers /opt/pg_backups/sample_data.dump
 ```
 
 ### Adding requirements
