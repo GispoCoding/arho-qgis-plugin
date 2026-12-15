@@ -58,7 +58,7 @@ from database.models import (
     PlanRegulationGroup,
     Point,
 )
-from ryhti_client.ryhti_uris import key_of_ryhti_uri
+from services.ryhti_client.ryhti_client.ryhti_uris import key_of_ryhti_uri
 
 if TYPE_CHECKING:
     from geoalchemy2.elements import WKBElement

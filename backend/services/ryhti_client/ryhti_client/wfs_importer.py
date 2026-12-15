@@ -26,7 +26,7 @@ from sqlalchemy import or_, select
 from database import codes, models
 from database.base import PROJECT_SRID
 from database.codes import get_code
-from ryhti_client.deserializer import Deserializer
+from services.ryhti_client.ryhti_client.deserializer import Deserializer
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker

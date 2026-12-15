@@ -11,21 +11,22 @@ from uuid import UUID
 import simplejson as json
 from sqlalchemy import create_engine, select, text, update
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
 
 from database import base, codes, models
-from ryhti_client.deserializer import (
+from services.ryhti_client.ryhti_client.deserializer import (
     Deserializer,
     extra_import_data_from_dict,
     ryhti_plan_from_json,
 )
-from ryhti_client.lifecycles import (
+from services.ryhti_client.ryhti_client.lifecycles import (
     LifeCycleStatusValue,
     UnderAppealScopeOption,
     is_under_appeal,
 )
-from ryhti_client.plan_copier import CopyPlanData, PlanCopier
-from ryhti_client.profiling import attach_query_profiler
-from ryhti_client.serializer import LOCAL_TZ, PlanSerializer
+from services.ryhti_client.ryhti_client.plan_copier import CopyPlanData, PlanCopier
+from services.ryhti_client.ryhti_client.profiling import attach_query_profiler
+from services.ryhti_client.ryhti_client.serializer import LOCAL_TZ, PlanSerializer
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -34,7 +35,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from database.base import DbId
-    from ryhti_client.ryhti_client import RyhtiResponse
+    from services.ryhti_client.ryhti_client.ryhti_client import RyhtiResponse
 
 LOGGER = logging.getLogger(__name__)
 
@@ -162,7 +163,7 @@ def is_valid_plan(plan: models.Plan) -> bool:
 
 class DatabaseClient:
     def __init__(self, connection_string: str) -> None:
-        engine = create_engine(connection_string)
+        engine = create_engine(connection_string, poolclass=NullPool)
         self.query_profiler = attach_query_profiler(engine)
         self.Session = sessionmaker(bind=engine)
         self.serializer = PlanSerializer(self.Session)

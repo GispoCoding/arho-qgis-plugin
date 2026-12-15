@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 import requests
 import simplejson as json
 
-from ryhti_client.serializer import to_json_dict
+from services.ryhti_client.ryhti_client.serializer import to_json_dict
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
