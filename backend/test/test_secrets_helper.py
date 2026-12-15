@@ -12,9 +12,11 @@ from services.secrets_helper import (
     SecretError,
     check_secret_files,
     main,
+    read_api_db_credentials,
     read_dba_credentials,
     read_mml_apikey,
     read_su_credentials,
+    read_syke_apikey,
     secrets_dir,
 )
 
@@ -84,6 +86,18 @@ def test_read_dba_credentials_of_the_tenant(
         user="arho_dba", password="p: w#1"
     )
     assert read_dba_credentials("other-city", tmp_path).user == "other_dba"
+
+
+def test_read_api_db_credentials_from_its_own_file(tmp_path: Path) -> None:
+    (tmp_path / "api-db.yaml").write_text(CREDENTIALS, encoding="utf-8")
+
+    assert read_api_db_credentials("dev", tmp_path).user == "arho_dba"
+
+
+def test_read_syke_apikey_strips_the_value(tmp_path: Path) -> None:
+    (tmp_path / "syke-apikey").write_text("  key-2\n", encoding="utf-8")
+
+    assert read_syke_apikey(tmp_path) == "key-2"
 
 
 def test_read_credentials_fails_without_the_tenant(

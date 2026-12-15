@@ -60,9 +60,9 @@ from sqlalchemy.orm import defer, raiseload
 
 from database import base, models
 from database.enums import AttributeValueDataType
-from ryhti_client.lifecycles import LifeCycleStatusValue
-from ryhti_client.profiling import log_duration
-from ryhti_client.ryhti_uris import ryhti_uri
+from services.ryhti_client.ryhti_client.lifecycles import LifeCycleStatusValue
+from services.ryhti_client.ryhti_client.profiling import log_duration
+from services.ryhti_client.ryhti_client.ryhti_uris import ryhti_uri
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

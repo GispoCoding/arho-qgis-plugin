@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import enum
 import gzip
 import logging
@@ -8,10 +7,9 @@ import os
 import time
 import uuid
 from collections.abc import Callable
-from copy import deepcopy
 from datetime import timedelta
 from functools import wraps
-from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 import boto3
 import requests
@@ -20,15 +18,9 @@ from botocore.config import Config
 from owslib.util import ServiceException
 from pydantic import ValidationError
 
-from database.db_helper import (
-    DbUser,
-    get_connection_parameters,
-    get_connection_string,
-    get_secret,
-    get_user_credentials,
-)
+from database.db_helper import get_connection_parameters, get_connection_string
 from database.enums import JobStatus
-from ryhti_client.database_client import (
+from services.ryhti_client.ryhti_client.database_client import (
     ApprovalDateRequiredError,
     DatabaseClient,
     LifeCycleStatusNotFoundError,
@@ -40,33 +32,28 @@ from ryhti_client.database_client import (
     StartDateRequiredError,
     is_valid_plan,
 )
-from ryhti_client.jobs import (
+from services.ryhti_client.ryhti_client.jobs import (
     JobNotStartedError,
     JobStore,
     is_uuid,
-    is_worker_event,
-    lambda_job_starter,
 )
-from ryhti_client.plan_copier import CopyPlanData
-from ryhti_client.profiling import log_duration, profile_python
-from ryhti_client.ryhti_client import RyhtiClient
-from ryhti_client.wfs_importer import (
+from services.ryhti_client.ryhti_client.plan_copier import CopyPlanData
+from services.ryhti_client.ryhti_client.profiling import log_duration, profile_python
+from services.ryhti_client.ryhti_client.ryhti_client import RyhtiClient
+from services.ryhti_client.ryhti_client.wfs_importer import (
     AreaGeometryMissingError,
     AreaNotFoundError,
     ImportWfsPlansData,
     WfsPlanClient,
     WfsPlanImporter,
 )
+from services.secrets_helper import read_api_db_credentials, read_syke_apikey
 
 if TYPE_CHECKING:
     from database import models
-    from ryhti_client.jobs import JobStarter
-    from ryhti_client.ryhti_client import RyhtiResponse
+    from services.ryhti_client.ryhti_client.ryhti_client import RyhtiResponse
 
-# All non-request specific initialization should be done *before* the handler
-# method is run. It is run with burst CPU, so we will get faster initialization.
-# Boto3 and db helper initialization should go here.
-LOGGER = logging.getLogger()
+LOGGER = logging.getLogger(__name__)
 
 if os.environ.get("DEBUGPY") == "1":
     import debugpy  # type: ignore[import-not-found]  # noqa: T100
@@ -77,25 +64,11 @@ if os.environ.get("DEBUGPY") == "1":
         print("Waiting for VS Code debugger to attach...", flush=True)
         debugpy.wait_for_client()  # noqa: T100
 
-user_credentials = get_user_credentials(
-    DbUser.DBA
-)  # Get DB credentials once at cold start.
+# The temporary login of the API, until #709 connects as the user who called.
+user_credentials = read_api_db_credentials()
 
-# Let's fetch the syke secret from AWS secrets, so it cannot be read in plain
-# text when looking at lambda env variables.
-if os.environ.get("READ_FROM_AWS") == "1" and (
-    client_secret_arn := os.environ.get("XROAD_SYKE_CLIENT_SECRET_ARN")
-):
-    session = boto3.session.Session()
-    client = session.client(
-        service_name="secretsmanager", region_name=os.environ.get("AWS_REGION_NAME", "")
-    )
-    xroad_syke_client_secret = client.get_secret_value(SecretId=client_secret_arn)[
-        "SecretString"
-    ]
-else:
-    xroad_syke_client_secret = os.environ.get("XROAD_SYKE_CLIENT_SECRET", "")
-public_api_key = get_secret("SYKE_APIKEY")
+xroad_syke_client_secret = os.environ.get("XROAD_SYKE_CLIENT_SECRET", "")
+public_api_key = read_syke_apikey()
 xroad_server_address = os.environ.get("XROAD_SERVER_ADDRESS", "")
 xroad_member_code = os.environ.get("XROAD_MEMBER_CODE", "")
 xroad_member_client_name = os.environ.get("XROAD_MEMBER_CLIENT_NAME", "")
@@ -121,18 +94,6 @@ if not job_time_limit_seconds:
     )
 job_time_limit = timedelta(seconds=int(job_time_limit_seconds))
 
-# How a submitted job starts, see choose_job_starter.
-job_runner = os.environ.get("JOB_RUNNER", "")
-if job_runner not in {"inline", "lambda"}:
-    raise ValueError(
-        "Please set JOB_RUNNER environment variable to 'inline' or 'lambda' to run "
-        f"Ryhti client. It is {job_runner!r}."
-    )
-# With JOB_RUNNER=lambda, a job runs in a new invocation of this function.
-lambda_client = boto3.client(
-    "lambda", region_name=os.environ.get("AWS_REGION_NAME", "") or None
-)
-
 # WFS service that publishes valid plans as open data, for import_wfs_plans.
 ryhti_wfs_url = os.environ.get(
     "RYHTI_WFS_URL", "https://paikkatiedot.ymparisto.fi/geoserver/ryhti_plan/wfs"
@@ -152,13 +113,6 @@ s3_client = boto3.client(
     endpoint_url=s3_endpoint_url,
     config=Config(signature_version="s3v4"),
 )
-
-
-class LambdaContext(Protocol):
-    """The part of the AWS Lambda context object that the handler reads."""
-
-    # The ARN this invocation was called with, with the alias or version.
-    invoked_function_arn: str
 
 
 class ResponseBody(TypedDict):
@@ -183,14 +137,6 @@ class Response(TypedDict):
 
     statusCode: int
     body: ResponseBody
-
-
-class CompressedResponse(TypedDict):
-    """Represents a compressed response body."""
-
-    statusCode: int
-    encoding: Literal["gzip+base64"]
-    body: str
 
 
 class ArhoPayload(TypedDict):
@@ -222,38 +168,6 @@ class ArhoPayload(TypedDict):
 
     # The job to read, for get_job.
     job_id: NotRequired[str | None]
-
-    # HTTP headers, if lambda function called directly
-    headers: NotRequired[dict[str, str]]
-
-
-class AWSAPIGatewayPayload(TypedDict):
-    """Represents the request coming to Lambda through AWS API Gateway.
-
-    The same request may arrive to lambda either through AWS integrations or API
-    Gateway. If arriving through the API Gateway, it will contain all data that
-    were contained in the whole HTTPS request, and the event is found in request body.
-
-    https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-lambda.html
-    """
-
-    version: Literal["2.0"]
-    headers: dict[str, str]
-    queryStringParameters: dict[str, str]
-    requestContext: dict[str, Any]
-    body: str  # The event is stringified json, we have to jsonify it first
-
-
-class AWSAPIGatewayResponse(TypedDict):
-    """Represents the response from Lambda to AWS API Gateway.
-
-    For the API gateway, we just have to stringify the body.
-    """
-
-    statusCode: int
-    body: str  # Response body must be stringified for API gateway
-    headers: NotRequired[dict[str, str]]
-    isBase64Encoded: NotRequired[bool]
 
 
 class Action(enum.StrEnum):
@@ -287,56 +201,6 @@ PLAN_UUID_REQUIRED_ACTIONS = frozenset(
 REMOVED_PLAN_MATTER_ACTIONS = frozenset(
     {Action.GET_PLAN_MATTERS, Action.VALIDATE_PLAN_MATTERS, Action.POST_PLAN_MATTERS}
 )
-
-
-def compress(dict_data: ResponseBody) -> str:
-    """Compress and base64 encode JSON data for API Gateway response."""
-    json_bytes = json.dumps(dict_data).encode("utf-8")
-    gzipped = gzip.compress(json_bytes)
-    encoded = base64.b64encode(gzipped).decode("utf-8")
-    return encoded
-
-
-def format_direct_invocation_response(
-    response: Response, compress_response: bool = False
-) -> Response | CompressedResponse:
-    """Convert response to compressed response if needed."""
-    if compress_response:
-        compressed = compress(response["body"])
-        return CompressedResponse(
-            statusCode=response["statusCode"], encoding="gzip+base64", body=compressed
-        )
-    return response
-
-
-def format_api_gateway_response(
-    response: Response, compress_response: bool = False
-) -> AWSAPIGatewayResponse:
-    """Convert response to API gateway response.
-    If we want to provide status code to API gateway, the JSON body must be string.
-    """
-    if compress_response:
-        compressed = compress(response["body"])
-        return AWSAPIGatewayResponse(
-            statusCode=response["statusCode"],
-            body=compressed,
-            headers={"Content-Encoding": "gzip"},
-            isBase64Encoded=True,
-        )
-    return AWSAPIGatewayResponse(
-        statusCode=response["statusCode"], body=json.dumps(response["body"])
-    )
-
-
-def format_response(
-    response: Response, using_api_gateway: bool, compress_response: bool = False
-) -> Response | CompressedResponse | AWSAPIGatewayResponse:
-    """Convert response to API gateway response if the request arrived through API gateway.
-    If we want to provide status code to API gateway, the JSON body must be string.
-    """
-    if using_api_gateway:
-        return format_api_gateway_response(response, compress_response)
-    return format_direct_invocation_response(response, compress_response)
 
 
 def simple_response(
@@ -504,38 +368,29 @@ def finalize_plan_action(
     )
 
 
-type HandlerType = Callable[
-    [ArhoPayload | AWSAPIGatewayPayload, LambdaContext],
-    Response | CompressedResponse | AWSAPIGatewayResponse,
-]
+type HandlerType = Callable[[bytes], Response]
 
 
 def return_500_on_unhandled_exceptions[**P, R](func: HandlerType) -> HandlerType:
     """Decorator to catch unhandled exceptions and return a 500 response."""
 
     @wraps(func)
-    def wrapper(
-        payload: ArhoPayload | AWSAPIGatewayPayload, context: LambdaContext
-    ) -> Response | CompressedResponse | AWSAPIGatewayResponse:
+    def wrapper(body: bytes) -> Response:
         try:
-            return func(payload, context)
+            return func(body)
         except Exception:
             LOGGER.exception("Unhandled exception in lambda handler.")
-            return format_response(
-                Response(
-                    statusCode=500,
-                    body=ResponseBody(
-                        title="Internal Server Error.",
-                        details={
-                            "error": (
-                                "Internal server error. "
-                                "Please contact Arho support team."
-                            )
-                        },
-                        ryhti_response=None,
-                    ),
+            return Response(
+                statusCode=500,
+                body=ResponseBody(
+                    title="Internal Server Error.",
+                    details={
+                        "error": (
+                            "Internal server error. Please contact Arho support team."
+                        )
+                    },
+                    ryhti_response=None,
                 ),
-                is_api_gateway_event(payload),
             )
 
     return wrapper
@@ -567,9 +422,8 @@ def is_job_submit(event: ArhoPayload) -> bool:
 def timing_action(event: ArhoPayload) -> str:
     """Return the action name for the duration line of a request.
 
-    A job submit is named submit:<action>, so that submits, job runs
-    (job:<action>, see run_job_event) and calls without the job flag are
-    separate rows in the per-action duration query.
+    A job submit is named submit:<action>, so that submits and calls without
+    the job flag are separate rows in the per-action duration query.
     """
     action = str(event.get("action"))
     if is_job_submit(event):
@@ -581,52 +435,20 @@ def log_action_duration(func: HandlerType) -> HandlerType:
     """Decorator to log the duration line of a request, see log_invocation_duration."""
 
     @wraps(func)
-    def wrapper(
-        payload: ArhoPayload | AWSAPIGatewayPayload, context: LambdaContext
-    ) -> Response | CompressedResponse | AWSAPIGatewayResponse:
+    def wrapper(body: bytes) -> Response:
         start = time.perf_counter()
         try:
-            return func(payload, context)
+            return func(body)
         finally:
             action = "unknown"
             try:
-                action = timing_action(normalize_payload(payload)["body"])
+                action = timing_action(json.loads(body))
             except Exception:  # noqa: BLE001
                 # Timing is best effort; never mask the response.
                 LOGGER.warning("Could not resolve action name for timing log.")
             log_invocation_duration(action, start)
 
     return wrapper
-
-
-def is_api_gateway_event(event: Any) -> bool:
-    return isinstance(event, dict) and "requestContext" in event
-
-
-class NormalizedEvent(TypedDict):
-    raw_event: ArhoPayload | AWSAPIGatewayPayload
-    headers: dict[str, str]
-    body: ArhoPayload
-
-
-def normalize_payload(event: ArhoPayload | AWSAPIGatewayPayload) -> NormalizedEvent:
-    raw_event = deepcopy(event)
-    if is_api_gateway_event(event):
-        event = cast("AWSAPIGatewayPayload", event)
-        headers = event.get("headers", {})
-        body_string = event["body"]
-        if event.get("isBase64Encoded"):
-            body_string = base64.b64decode(body_string).decode("utf-8")
-        body_dict = json.loads(body_string)
-        body = cast("ArhoPayload", body_dict)
-    else:
-        event = cast("ArhoPayload", event)
-        headers = event.get("headers", {})
-        body = cast(
-            "ArhoPayload",
-            {key: value for key, value in event.items() if key != "headers"},
-        )
-    return {"raw_event": raw_event, "headers": headers, "body": body}
 
 
 def run_action(event: ArhoPayload) -> Response:
@@ -924,31 +746,20 @@ def job_store() -> JobStore:
     )
 
 
-def choose_job_starter(store: JobStore, context: LambdaContext) -> JobStarter:
-    """Return the job starter that JOB_RUNNER names.
+def submit_job(event: ArhoPayload) -> Response:
+    """Store the request as a job, run it and answer with its id.
 
-    The starter is the only part of job mode that differs between environments.
+    The job runs at once, inside the submit call, until #704 runs jobs in a
+    pool of worker processes.
     """
-    if job_runner == "inline":
-        # The local Lambda emulator cannot invoke itself, so the job runs at
-        # once, inside the submit call.
-        def run_at_once(job_id: str) -> None:
-            store.run(job_id, run_action)
-
-        return run_at_once
-    if job_runner == "lambda":
-        # The worker event of the job comes back to handler, see run_job_event.
-        return lambda_job_starter(store, lambda_client, context.invoked_function_arn)
-    raise ValueError(f"JOB_RUNNER must be 'inline' or 'lambda', not {job_runner!r}.")
-
-
-def submit_job(event: ArhoPayload, context: LambdaContext) -> Response:
-    """Store the request as a job, start the job and answer with its id."""
     store = job_store()
-    start = choose_job_starter(store, context)
+
+    def run_at_once(job_id: str) -> None:
+        store.run(job_id, run_action)
+
     request = {key: value for key, value in event.items() if key != "run_as_job"}
     try:
-        job_id = store.submit(request, start)
+        job_id = store.submit(request, run_at_once)
     except JobNotStartedError:
         return simple_response(
             502,
@@ -956,26 +767,6 @@ def submit_job(event: ArhoPayload, context: LambdaContext) -> Response:
             {"error": "The job could not be started. Please try again later."},
         )
     return simple_response(202, "Job submitted.", {"job_id": job_id})
-
-
-def run_job_event(job_id: str) -> Response:
-    """Run the job of a worker event, which a JOB_RUNNER=lambda submit sends.
-
-    The duration line names the action job:<action>, so that job runs and
-    synchronous calls are separate rows in the per-action duration query.
-    Nobody reads the response to an Event invocation, so an unexpected error
-    is raised, not returned: AWS then counts the invocation as failed.
-    """
-    start = time.perf_counter()
-    request_error = check_job_id(job_id)
-    if request_error is not None:
-        return request_error
-    action = job_store().run(job_id, run_action)
-    if action is None:
-        # Not queued (a second delivery of the event), or past the time limit.
-        return simple_response(409, "Job not run.", {"job_id": job_id})
-    log_invocation_duration(f"job:{action}", start)
-    return simple_response(200, "Job run.", {"job_id": job_id})
 
 
 def get_job(job_id: str) -> Response:
@@ -1002,53 +793,26 @@ def get_job(job_id: str) -> Response:
     )
 
 
-def handler(
-    payload: ArhoPayload | AWSAPIGatewayPayload | dict[str, str], context: LambdaContext
-) -> Response | CompressedResponse | AWSAPIGatewayResponse:
-    """Handler which is called when the function is invoked.
-
-    A worker event runs a job in the background. Every other event is a
-    request, see handle_request.
-    """
-    if is_worker_event(payload):
-        return run_job_event(cast("dict[str, str]", payload)["job_id"])
-    return handle_request(cast("ArhoPayload | AWSAPIGatewayPayload", payload), context)
-
-
 @return_500_on_unhandled_exceptions
 @log_action_duration
-def handle_request(
-    payload: ArhoPayload | AWSAPIGatewayPayload, context: LambdaContext
-) -> Response | CompressedResponse | AWSAPIGatewayResponse:
-    """Answer a request to the endpoint. We must handle both API
-    gateway HTTP requests and regular lambda requests. API gateway requires
-    the response body to be stringified.
-
-    If lambda runs successfully, we always return 200 OK. In case a python
-    exception occurs, AWS lambda will return the exception.
+def handle_request(body: bytes) -> Response:
+    """Answer a request to the endpoint: body is the JSON request.
 
     We want to return general result message of the lambda run, as well as the
     Ryhti API response for actions that call the Ryhti API.
     """
-    LOGGER.info(f"Received payload {payload}...")
-
-    using_api_gateway = is_api_gateway_event(payload)
-    normalized_payload = normalize_payload(payload)
-    event = normalized_payload["body"]
-    compress_response = (
-        "gzip"
-        in normalized_payload.get("headers", {}).get("Accept-Encoding", "").lower()
-    )
+    event = cast("ArhoPayload", json.loads(body))
+    LOGGER.debug(f"Received payload {event}...")
 
     request_error = check_request(event)
     if request_error is not None:
         response = request_error
     elif is_job_submit(event):
-        response = submit_job(event, context)
+        response = submit_job(event)
     elif event["action"] == Action.GET_UPLOAD_URL:
         response = create_upload_url()
     elif event["action"] == Action.GET_JOB:
         response = get_job(cast("str", event.get("job_id")))
     else:
         response = run_action(event)
-    return format_response(response, using_api_gateway, compress_response)
+    return response

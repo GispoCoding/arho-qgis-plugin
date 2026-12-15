@@ -5,9 +5,7 @@ request as a job and poll for its result instead. A job row in jobs.job holds
 the request, the state of the job and, when the job is done, its result: the
 response that a synchronous call would have got.
 
-How a job starts differs between environments, so the caller passes a starter
-to submit, chosen by JOB_RUNNER in lambda_function.py. The starter for AWS,
-lambda_job_starter, lives here, so that it can be tested without AWS.
+The caller passes a starter to submit, which starts the job.
 """
 
 from __future__ import annotations
@@ -17,12 +15,12 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 import simplejson as json
-from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import and_, create_engine, delete, func, not_, or_, select, update
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
 
 from database.enums import JobStatus
 from database.models import Job
@@ -48,18 +46,6 @@ type ActionRunner = Callable[[Any], Mapping[str, Any]]
 
 # Starts the job with the given id.
 type JobStarter = Callable[[str], None]
-
-
-class LambdaClient(Protocol):
-    """The part of the boto3 Lambda client that starts a job."""
-
-    def invoke(
-        self,
-        *,
-        FunctionName: str,  # noqa: N803  # the boto3 argument names
-        InvocationType: str,  # noqa: N803
-        Payload: str,  # noqa: N803
-    ) -> Mapping[str, Any]: ...
 
 
 class JobNotStartedError(Exception):
@@ -141,7 +127,9 @@ class JobStore:
         """
         # The results are written with simplejson, as the handler writes its
         # responses.
-        engine = create_engine(connection_string, json_serializer=json.dumps)
+        engine = create_engine(
+            connection_string, json_serializer=json.dumps, poolclass=NullPool
+        )
         self.Session = sessionmaker(bind=engine)
         self.time_limit = time_limit
 
@@ -260,45 +248,3 @@ class JobStore:
                 .values(finished_at=func.now(), **values)
             )
             session.commit()
-
-
-def worker_event(job_id: str) -> dict[str, str]:
-    """Return the event that runs the job in a new invocation: its id only."""
-    return {"job_id": job_id}
-
-
-def is_worker_event(event: object) -> bool:
-    """Return True if the event is a worker event, as worker_event builds it.
-
-    Only a direct invocation can be one: an API gateway request has more keys
-    than the job id, so a caller of the API cannot run a job.
-    """
-    return isinstance(event, dict) and event.keys() == {"job_id"}
-
-
-def lambda_job_starter(
-    store: JobStore, client: LambdaClient, function_arn: str
-) -> JobStarter:
-    """Return a starter that runs each job in a new invocation of this function.
-
-    The Event invocation answers at once, and the job runs in the background.
-    function_arn is the qualified ARN the current invocation was called with,
-    so the job runs on the same code as its submit call.
-
-    If the invocation fails, the job is stored as failed and the starter raises
-    JobNotStartedError.
-    """
-
-    def invoke(job_id: str) -> None:
-        try:
-            client.invoke(
-                FunctionName=function_arn,
-                InvocationType="Event",
-                Payload=json.dumps(worker_event(job_id)),
-            )
-        except (BotoCoreError, ClientError) as error:
-            LOGGER.exception("Job %s could not be started.", job_id)
-            store.fail(job_id)
-            raise JobNotStartedError(job_id) from error
-
-    return invoke

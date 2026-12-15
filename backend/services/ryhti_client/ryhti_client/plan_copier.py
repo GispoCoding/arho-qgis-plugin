@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, class_mapper
 from sqlalchemy.orm.exc import UnmappedColumnError
 
 from database import codes, models
-from ryhti_client.lifecycles import (
+from services.ryhti_client.ryhti_client.lifecycles import (
     LifeCycleStatusValue,
     UnderAppealScopeOption,
     is_under_appeal,
