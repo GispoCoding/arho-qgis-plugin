@@ -1,11 +1,13 @@
 alembic
 boto3
+fastapi
 geoalchemy2
 psycopg[binary]
 requests
 shapely
 simplejson
 sqlalchemy
+uvicorn
 alembic_utils
 owslib
 pygml

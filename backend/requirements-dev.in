@@ -8,6 +8,7 @@ pytest
 pytest-dotenv
 python-dotenv
 pytest-docker
+httpx
 requests-mock
 types-requests
 types-simplejson
