@@ -82,6 +82,7 @@ repos:
         additional_dependencies:
           - alembic
           - alembic_utils
+          - fastapi
           - geoalchemy2
           - psycopg[binary]
           - pydantic
@@ -95,6 +96,7 @@ repos:
           - types-requests
           - types-shapely
           - types-simplejson
+          - uvicorn
           - git+https://github.com/GispoCoding/ryhti-api-client@v2026.8.0#egg=ryhti_api_client
 
   # --- Website ------------------------------------------------------------------
