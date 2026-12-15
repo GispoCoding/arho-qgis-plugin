@@ -99,7 +99,7 @@ pip-compile:
 	pip-compile services/db_manager/requirements.in
 	pip-compile services/koodistot_loader/requirements.in
 	pip-compile services/mml_loader/requirements.in
-	pip-compile lambdas/ryhti_client/requirements.in
+	pip-compile services/ryhti_client/requirements.in
 
 pip-upgrade:
 	pip-compile --upgrade requirements.in
@@ -107,4 +107,4 @@ pip-upgrade:
 	pip-compile --upgrade services/db_manager/requirements.in
 	pip-compile --upgrade services/koodistot_loader/requirements.in
 	pip-compile --upgrade services/mml_loader/requirements.in
-	pip-compile --upgrade lambdas/ryhti_client/requirements.in
+	pip-compile --upgrade services/ryhti_client/requirements.in

@@ -10,8 +10,14 @@ alembic==1.19.1
     #   alembic-utils
 alembic-utils==0.8.8
     # via -r requirements.in
+annotated-doc==0.0.7
+    # via fastapi
 annotated-types==0.8.0
     # via pydantic
+anyio==4.16.0
+    # via
+    #   fastapi
+    #   starlette
 boto3==1.43.86
     # via -r requirements.in
 botocore==1.43.86
@@ -22,14 +28,22 @@ certifi==2026.7.22
     # via requests
 charset-normalizer==3.5.1
     # via requests
+click==8.5.1
+    # via uvicorn
+fastapi==0.168.1
+    # via -r requirements.in
 flupy==1.2.4
     # via alembic-utils
 geoalchemy2==0.20.0
     # via -r requirements.in
 greenlet==3.5.5
     # via sqlalchemy
+h11==0.16.0
+    # via uvicorn
 idna==3.19
-    # via requests
+    # via
+    #   anyio
+    #   requests
 jmespath==1.1.0
     # via
     #   boto3
@@ -44,6 +58,8 @@ markupsafe==3.0.3
     # via mako
 numpy==2.5.2
     # via shapely
+opentelemetry-api==1.46.1
+    # via fastapi
 owslib==0.36.0
     # via -r requirements.in
 packaging==26.3
@@ -57,6 +73,7 @@ psycopg-binary==3.3.5
 pydantic==2.13.5
     # via
     #   -r requirements.in
+    #   fastapi
     #   ryhti-api-client
 pydantic-core==2.46.5
     # via pydantic
@@ -89,19 +106,28 @@ sqlalchemy==2.0.52
     #   alembic
     #   alembic-utils
     #   geoalchemy2
+starlette==1.10.0
+    # via fastapi
 typing-extensions==4.16.0
     # via
     #   alembic
     #   alembic-utils
+    #   anyio
+    #   fastapi
+    #   opentelemetry-api
     #   pydantic
     #   pydantic-core
     #   ryhti-api-client
     #   sqlalchemy
     #   typing-inspection
 typing-inspection==0.4.4
-    # via pydantic
+    # via
+    #   fastapi
+    #   pydantic
 urllib3==2.7.0
     # via
     #   botocore
     #   requests
     #   ryhti-api-client
+uvicorn==0.57.0
+    # via -r requirements.in

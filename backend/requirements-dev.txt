@@ -8,6 +8,10 @@
     # via -r requirements-dev.in
 ansible-core==2.21.3
     # via -r requirements-dev.in
+anyio==4.16.0
+    # via
+    #   -c requirements.txt
+    #   httpx
 ast-serialize==0.8.0
     # via mypy
 attrs==26.1.0
@@ -17,6 +21,8 @@ botocore-stubs==1.43.67
 certifi==2026.7.22
     # via
     #   -c requirements.txt
+    #   httpcore
+    #   httpx
     #   requests
 cffi==2.1.1
     # via cryptography
@@ -34,11 +40,21 @@ filelock==3.32.5
     # via
     #   python-discovery
     #   virtualenv
+h11==0.16.0
+    # via
+    #   -c requirements.txt
+    #   httpcore
+httpcore==1.0.9
+    # via httpx
+httpx==0.29.0
+    # via -r requirements-dev.in
 identify==2.6.19
     # via pre-commit
 idna==3.19
     # via
     #   -c requirements.txt
+    #   anyio
+    #   httpx
     #   requests
 iniconfig==2.3.0
     # via pytest
@@ -122,6 +138,7 @@ types-simplejson==4.1.0.20260724
 typing-extensions==4.16.0
     # via
     #   -c requirements.txt
+    #   anyio
     #   mypy
 urllib3==2.7.0
     # via
