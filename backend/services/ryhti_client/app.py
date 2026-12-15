@@ -9,12 +9,15 @@ import uuid
 from collections.abc import Callable
 from datetime import timedelta
 from functools import wraps
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Annotated, Any, NotRequired, TypedDict, cast
 
 import boto3
 import requests
 import simplejson as json
 from botocore.config import Config
+from fastapi import Depends, FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import Response as HTTPResponse
 from owslib.util import ServiceException
 from pydantic import ValidationError
 
@@ -816,3 +819,30 @@ def handle_request(body: bytes) -> Response:
     else:
         response = run_action(event)
     return response
+
+
+# The web service (ADR 0010). No API description pages: the API is not public.
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
+
+
+async def raw_body(request: Request) -> bytes:
+    """The request body as it came, so that handle_request parses it as before."""
+    return await request.body()
+
+
+@app.post("/v0/ryhti")
+def ryhti(body: Annotated[bytes, Depends(raw_body)]) -> HTTPResponse:
+    """Run an action. A plain def: FastAPI runs it in a worker thread."""
+    response = handle_request(body)
+    return HTTPResponse(
+        content=json.dumps(response["body"]),
+        status_code=response["statusCode"],
+        media_type="application/json",
+    )
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    """Liveness only: no database, no sign-in. Async, so no worker thread is needed."""
+    return {"status": "ok"}
