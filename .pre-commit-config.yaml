@@ -72,9 +72,9 @@ repos:
       - id: mypy
         name: mypy (backend)
         files: ^backend/
-        # The Lambda copies of the management services are kept for reference only and
-        # are not built or run on main (ADR 0009). ryhti_client leaves mypy with #703.
-        exclude: ^backend/lambdas/(db_manager|koodistot_loader|mml_loader)/
+        # The Lambdas are kept for reference only and are not built, run or tested on
+        # main (ADR 0009, ADR 0010).
+        exclude: ^backend/lambdas/
         args:
           - --ignore-missing-imports
           - --scripts-are-modules
