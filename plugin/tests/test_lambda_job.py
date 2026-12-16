@@ -21,7 +21,7 @@ from arho_feature_template.core.lambda_client import (
     LambdaClient,
 )
 from arho_feature_template.core.lambda_service import LambdaService
-from tests.lambda_fakes import DIRECT_URL, GATEWAY_URL, FakeNetworkManager, FakeReply
+from tests.lambda_fakes import GATEWAY_URL, LOCAL_URL, FakeNetworkManager, FakeReply
 
 pytestmark = pytest.mark.fake_iface
 
@@ -66,7 +66,7 @@ class Backend:
         return self.network.post_requests[-1][1]
 
     def answer(self, status: int | None, body: dict | None = None, *, compress: bool = False):
-        """Answers the last request sent with the HTTP status and JSON body (gateway), or the envelope (direct)."""
+        """Answers the last request sent with the HTTP status and JSON body."""
         request, payload = self.network.post_requests[-1]
         job_id = payload.get("job_id")
         action = payload["action"]
@@ -79,9 +79,6 @@ class Backend:
                 url=self.url,
                 job_id=job_id,
             )
-        elif self.url == DIRECT_URL:
-            envelope = {"statusCode": status, "body": body}
-            reply = FakeReply(json.dumps(envelope).encode("utf-8"), action=action, url=self.url, job_id=job_id)
         else:
             data = json.dumps(body).encode("utf-8") if body is not None else b""
             if compress:
@@ -109,9 +106,7 @@ class Backend:
         sent = len(self.network.post_requests)
         self.client._poll(jobs[0].job_id)
         assert len(self.network.post_requests) == sent + 1
-        assert self.last_payload() == {"action": "get_job", "job_id": jobs[0].job_id} | (
-            {"headers": {"Accept-Encoding": "gzip"}} if self.url == DIRECT_URL else {}
-        )
+        assert self.last_payload() == {"action": "get_job", "job_id": jobs[0].job_id}
 
 
 def job(status: str, result: dict | None = None, error: str | None = None) -> dict:
@@ -127,11 +122,11 @@ def signal_spy(signal) -> list:
     return emitted
 
 
-@pytest.fixture(params=[GATEWAY_URL, DIRECT_URL], ids=["api_gateway", "direct"])
-def lambda_url(request, monkeypatch):
-    monkeypatch.setattr(lambda_client_module.SettingsManager, "get_lambda_url", lambda: request.param)
+@pytest.fixture
+def lambda_url(monkeypatch):
+    monkeypatch.setattr(lambda_client_module.SettingsManager, "get_lambda_url", lambda: LOCAL_URL)
     monkeypatch.setattr(lambda_client_module.SettingsManager, "get_proxy_port", lambda: 0)
-    return request.param
+    return LOCAL_URL
 
 
 @pytest.fixture
@@ -155,6 +150,19 @@ def spies(client):
         "parse_failed": signal_spy(client.parse_failed),
         "status": signal_spy(client.job_status_changed),
     }
+
+
+@pytest.mark.parametrize("url", [GATEWAY_URL, LOCAL_URL], ids=["api_gateway", "local"])
+def test_every_address_gets_the_same_request(client, monkeypatch, url):
+    """The API and AWS API Gateway take the same HTTP request: gzip is asked for in a header."""
+    monkeypatch.setattr(lambda_client_module.SettingsManager, "get_lambda_url", lambda: url)
+    monkeypatch.setattr(lambda_client_module.SettingsManager, "get_proxy_port", lambda: 0)
+    backend = Backend(client, url)
+    client.post_action(LambdaClient.ACTION_GET_PLAN, plan_id=PLAN_ID)
+    request, payload = backend.network.post_requests[-1]
+    assert request.url().toString() == url
+    assert bytes(request.rawHeader(b"Accept-Encoding")) == b"gzip"
+    assert "headers" not in payload
 
 
 def test_every_request_is_submitted_as_a_job(client, backend):
@@ -186,9 +194,7 @@ def test_job_is_polled_until_done(client, backend, spies):
     assert client._jobs == {}
 
 
-def test_gzipped_poll_answer(client, spies, monkeypatch):
-    monkeypatch.setattr(lambda_client_module.SettingsManager, "get_lambda_url", lambda: GATEWAY_URL)
-    backend = Backend(client, GATEWAY_URL)
+def test_gzipped_poll_answer(client, backend, spies):
     client.post_action(LambdaClient.ACTION_GET_PLAN, plan_id=PLAN_ID)
     backend.answer(202, SUBMITTED, compress=True)
     backend.poll()
