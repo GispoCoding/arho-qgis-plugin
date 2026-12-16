@@ -6,7 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database import models
-from ryhti_client.database_client import DatabaseClient, PlanAlreadyExistsError
+from services.ryhti_client.ryhti_client.database_client import (
+    DatabaseClient,
+    PlanAlreadyExistsError,
+)
 
 
 @pytest.fixture

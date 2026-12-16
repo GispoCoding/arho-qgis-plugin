@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy.orm import Session
 
 from database import codes, models
-from ryhti_client.database_client import DatabaseClient
-from ryhti_client.plan_copier import CopyPlanData, PlanCopier
+from services.ryhti_client.ryhti_client.database_client import DatabaseClient
+from services.ryhti_client.ryhti_client.plan_copier import CopyPlanData, PlanCopier
 
 
 @pytest.fixture

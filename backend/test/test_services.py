@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import base64
-import gzip
 import inspect
 import json
 import os
@@ -86,8 +84,17 @@ def run_management(
 
 @pytest.fixture(scope="module")
 def ryhti_client_url(docker_ip: str | Any, docker_services: Services) -> str:
-    port = docker_services.port_for("ryhti_client", 8080)
-    return f"http://{docker_ip}:{port}/2015-03-31/functions/function/invocations"
+    port = docker_services.port_for("api", 8000)
+    return f"http://{docker_ip}:{port}/v0/ryhti"
+
+
+def post_event(url: str, event: dict[str, Any]) -> dict[str, Any]:
+    """POST an event and return the answer as {statusCode, body}.
+
+    That is the form of a job's result, so the tests check both the same way.
+    """
+    r = requests.post(url, data=json.dumps(event))
+    return {"statusCode": r.status_code, "body": r.json()}
 
 
 @pytest.fixture(scope="module")
@@ -124,11 +131,7 @@ def upload_plan_file(
     """
 
     def _upload(plan_json: str) -> str:
-        r = requests.post(
-            ryhti_client_url, data=json.dumps({"action": "get_upload_url"})
-        )
-        assert r.status_code == HTTPStatus.OK
-        data = r.json()
+        data = post_event(ryhti_client_url, {"action": "get_upload_url"})
         assert data["statusCode"] == HTTPStatus.OK
         details = data["body"]["details"]
         assert details["key"].startswith("import/")
@@ -188,12 +191,13 @@ def test_db_manager_setup_db_fails_without_the_su_login(
 MANAGEMENT_SERVICES = ("db_manager", "koodistot_loader", "mml_loader")
 
 
-def test_management_services_are_hardened_and_keep_their_secrets_apart(
+def test_services_are_hardened_and_keep_their_secrets_apart(
     docker_compose_command: str,
     docker_compose_file: list[str],
     docker_compose_project_name: str,
 ) -> None:
-    """The hardening of ADR 0009 ("Isolation"), and one UID for each secret file.
+    """The hardening of ADR 0009 ("Isolation") and ADR 0010, and one UID for each
+    secret file.
 
     The services that stand in for the platform, such as the database container, are
     left out.
@@ -213,13 +217,17 @@ def test_management_services_are_hardened_and_keep_their_secrets_apart(
     )
     config = json.loads(result.stdout)
 
-    for name in MANAGEMENT_SERVICES:
+    uids = {**dict.fromkeys(MANAGEMENT_SERVICES, "10001:10001"), "api": "10002:10002"}
+    for name, uid in uids.items():
         service = config["services"][name]
         assert service["cap_drop"] == ["ALL"], name
         assert service["security_opt"] == ["no-new-privileges:true"], name
         assert service["read_only"] is True, name
-        assert service["user"] == "10001:10001", name
-    _, problems = secret_mounts(config, MANAGEMENT_SERVICES)
+        assert service["user"] == uid, name
+    assert "db-admin.yaml" not in [
+        secret["source"] for secret in config["services"]["api"]["secrets"]
+    ]
+    _, problems = secret_mounts(config, list(uids))
     assert problems == []
 
 
@@ -395,9 +403,8 @@ def test_populate_local_koodistot(
 
 # Test getting a plan with both direct lambda call and HTTPS API call.
 # The HTTPS API call body will be a JSON string.
-@pytest.fixture(params=["direct", "api_gateway"])
+@pytest.fixture
 def get_plan(
-    request: pytest.FixtureRequest,
     ryhti_client_url: str,
     fetch_presigned: Callable[..., requests.Response],
     complete_test_plan: Plan,
@@ -411,39 +418,16 @@ def get_plan(
     details containing the download URL for the serialized plan. The downloaded
     file contains a single bare plan JSON; another plan in the database must not
     be serialized.
-
-    If the request is coming through the API Gateway with stringified JSON body, the
-    response to the API gateway must similarly contain stringified JSON body.
     """
     event = {
         "action": "get_plan",
         "plan_uuid": complete_test_plan.id,
         "save_json": True,
     }
-    payload: dict[str, Any] = event
-    if request.param == "api_gateway":
-        payload = {
-            "version": "2.0",
-            "routeKey": "",
-            "rawPath": "",
-            "rawQueryString": "",
-            "cookies": [],
-            "headers": {},
-            "queryStringParameters": {},
-            "requestContext": {},
-            "body": json.dumps(event),
-            "pathParameters": {},
-            "isBase64Encoded": False,
-            "stageVariables": {},
-        }
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    data = r.json()
+    data = post_event(ryhti_client_url, event)
     print(data)
     assert data["statusCode"] == 200
     body = data["body"]
-    if request.param == "api_gateway":
-        # API gateway response must have JSON body stringified.
-        body = json.loads(body)
     assert body["title"] == "Returning serialized plan from database."
     assert body["details"]["key"].startswith("export/")
     download_response = fetch_presigned(body["details"]["download_url"])
@@ -498,8 +482,7 @@ def validate_single_valid_plan(
         "plan_uuid": complete_test_plan.id,
         "save_json": True,
     }
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    data = r.json()
+    data = post_event(ryhti_client_url, payload)
     print(data)
     assert data["statusCode"] == 200
     body = data["body"]
@@ -550,8 +533,7 @@ def validate_single_invalid_plan(
         "plan_uuid": another_test_plan.id,
         "save_json": True,
     }
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    data = r.json()
+    data = post_event(ryhti_client_url, payload)
     print(data)
     assert data["statusCode"] == 200
     body = data["body"]
@@ -630,8 +612,7 @@ def valid_complete_test_plan(
 def finalize_valid_plan(ryhti_client_url: str, valid_complete_test_plan: Plan) -> None:
     """Make a valid plan final through the lambda endpoint."""
     payload = {"action": "finalize_plan", "plan_uuid": valid_complete_test_plan.id}
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    data = r.json()
+    data = post_event(ryhti_client_url, payload)
     print(data)
     assert data["statusCode"] == 200
     body = data["body"]
@@ -671,8 +652,7 @@ def test_finalize_plan_that_is_not_valid(
 ) -> None:
     """A plan that is not valid today is refused before Ryhti is called."""
     payload = {"action": "finalize_plan", "plan_uuid": complete_test_plan.id}
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    data = r.json()
+    data = post_event(ryhti_client_url, payload)
     print(data)
     assert data["statusCode"] == 409
     assert data["body"]["title"] == "Plan is not valid."
@@ -704,8 +684,7 @@ def test_finalize_plan_that_ryhti_rejects(
     session.commit()
 
     payload = {"action": "finalize_plan", "plan_uuid": another_test_plan.id}
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    data = r.json()
+    data = post_event(ryhti_client_url, payload)
     print(data)
     assert data["statusCode"] == 409
     assert data["body"]["title"] == "Plan did not pass Ryhti validation."
@@ -789,8 +768,7 @@ def test_validate_repealing_plan_sends_the_cancellation_infos(
         "plan_uuid": valid_repealing_complete_test_plan.id,
         "save_json": True,
     }
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    data = r.json()
+    data = post_event(ryhti_client_url, payload)
     print(data)
     assert data["statusCode"] == 200
     body = data["body"]
@@ -832,8 +810,7 @@ def test_validate_plan_refreshes_the_cancellation_infos_first(
     session.commit()
 
     payload = {"action": "validate_plan", "plan_uuid": plan.id}
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    data = r.json()
+    data = post_event(ryhti_client_url, payload)
     print(data)
     assert data["statusCode"] == 200
     # Ryhti only complains about the repealed plan when the JSON names it.
@@ -878,8 +855,7 @@ def get_permanent_plan_identifier(
         "plan_uuid": complete_test_plan.id,
         "save_json": True,
     }
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    data = r.json()
+    data = post_event(ryhti_client_url, payload)
     print(data)
     assert data["statusCode"] == 200
     body = data["body"]
@@ -943,10 +919,8 @@ def test_import_plan(
     """Test importing a plan"""
     import_payload["data"]["s3_key"] = upload_plan_file(simple_plan_json)
 
-    r = requests.post(ryhti_client_url, data=json.dumps(import_payload))
-    assert r.status_code == HTTPStatus.OK
-
-    data = r.json()
+    data = post_event(ryhti_client_url, import_payload)
+    assert data["statusCode"] == HTTPStatus.OK
     assert data["body"]["title"] == "Plan imported."
     assert data["body"]["details"]["plan_id"] == "7f522b2f-8b45-4a17-b433-5f47271b579e"
 
@@ -961,15 +935,13 @@ def test_import_duplicate_plan(
     """Test importing a plan"""
     import_payload["data"]["s3_key"] = upload_plan_file(simple_plan_json)
 
-    r = requests.post(ryhti_client_url, data=json.dumps(import_payload))
-    assert r.status_code == HTTPStatus.OK
+    first = post_event(ryhti_client_url, import_payload)
+    assert first["statusCode"] == HTTPStatus.OK
 
-    r = requests.post(ryhti_client_url, data=json.dumps(import_payload))
+    data = post_event(ryhti_client_url, import_payload)
     assert (
-        r.status_code == HTTPStatus.OK
+        data["statusCode"] == HTTPStatus.OK
     )  # TODO: This should be a 400 or 409. Fix after plugin fixed.
-
-    data = r.json()
     assert data["body"]["title"] == "Plan already exists."
 
 
@@ -981,13 +953,7 @@ def test_import_invalid_plan(
 ):
     import_payload["data"]["s3_key"] = upload_plan_file(invalid_plan_json)
 
-    r = requests.post(ryhti_client_url, data=json.dumps(import_payload))
-
-    # Status code from the lambda container
-    # (API Gateway would follow the status code returned from the lambda function)
-    assert r.status_code == HTTPStatus.OK
-
-    data = r.json()
+    data = post_event(ryhti_client_url, import_payload)
     assert (
         data["statusCode"] == HTTPStatus.BAD_REQUEST
     )  # Status code from our lambda function
@@ -1001,30 +967,21 @@ def test_import_missing_upload(codes_loaded, import_payload, ryhti_client_url):
         "import/00000000-0000-0000-0000-000000000000.json"
     )
 
-    r = requests.post(ryhti_client_url, data=json.dumps(import_payload))
-    assert r.status_code == HTTPStatus.OK
-
-    data = r.json()
+    data = post_event(ryhti_client_url, import_payload)
     assert data["statusCode"] == HTTPStatus.BAD_REQUEST
     assert data["body"]["title"] == "Uploaded plan file not found."
 
 
 def test_missing_action(ryhti_client_url: str) -> None:
     """An event without an action should return 400."""
-    r = requests.post(ryhti_client_url, data=json.dumps({}))
-    assert r.status_code == HTTPStatus.OK
-
-    data = r.json()
+    data = post_event(ryhti_client_url, {})
     assert data["statusCode"] == HTTPStatus.BAD_REQUEST
     assert data["body"]["title"] == "Missing action."
 
 
 def test_validate_plan_without_plan_uuid(ryhti_client_url: str) -> None:
     """Validating without a plan_uuid should return 400."""
-    r = requests.post(ryhti_client_url, data=json.dumps({"action": "validate_plan"}))
-    assert r.status_code == HTTPStatus.OK
-
-    data = r.json()
+    data = post_event(ryhti_client_url, {"action": "validate_plan"})
     assert data["statusCode"] == HTTPStatus.BAD_REQUEST
     assert data["body"]["title"] == "Missing plan_uuid."
 
@@ -1032,10 +989,7 @@ def test_validate_plan_without_plan_uuid(ryhti_client_url: str) -> None:
 def test_get_unknown_plan(ryhti_client_url: str, complete_test_plan: Plan) -> None:
     """Getting a plan that does not exist should return 404."""
     payload = {"action": "get_plan", "plan_uuid": str(uuid.uuid4())}
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    assert r.status_code == HTTPStatus.OK
-
-    data = r.json()
+    data = post_event(ryhti_client_url, payload)
     assert data["statusCode"] == HTTPStatus.NOT_FOUND
     assert data["body"]["title"] == "Plan not found."
 
@@ -1082,10 +1036,7 @@ def test_request_that_cannot_run(
     details: dict[str, str],
 ) -> None:
     """A request that names no runnable action is refused with a client error."""
-    r = requests.post(ryhti_client_url, data=json.dumps(event))
-    assert r.status_code == HTTPStatus.OK
-
-    data = r.json()
+    data = post_event(ryhti_client_url, event)
     assert data["statusCode"] == status_code
     assert data["body"] == {"title": title, "details": details, "ryhti_response": None}
 
@@ -1098,10 +1049,7 @@ def test_copy_unknown_plan(ryhti_client_url: str, complete_test_plan: Plan) -> N
         "plan_uuid": plan_uuid,
         "data": {"plan_name": {"fin": "Kopio"}, "deep_copy": True},
     }
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    assert r.status_code == HTTPStatus.OK
-
-    data = r.json()
+    data = post_event(ryhti_client_url, payload)
     assert data["statusCode"] == HTTPStatus.NOT_FOUND
     assert data["body"] == {
         "title": "Error copying plan.",
@@ -1110,90 +1058,18 @@ def test_copy_unknown_plan(ryhti_client_url: str, complete_test_plan: Plan) -> N
     }
 
 
-@pytest.mark.parametrize("request_shape", ["direct", "api_gateway"])
-def test_gzip_response(
-    ryhti_client_url: str, complete_test_plan: Plan, request_shape: str
-) -> None:
-    """A caller that accepts gzip gets the same body gzipped and base64 encoded."""
-    plan_uuid = str(uuid.uuid4())
-    event = {"action": "get_plan", "plan_uuid": plan_uuid}
-    headers = {"Accept-Encoding": "gzip, deflate"}
-    payload: dict[str, Any]
-    if request_shape == "direct":
-        payload = {**event, "headers": headers}
-    elif request_shape == "api_gateway":
-        payload = {
-            "version": "2.0",
-            "headers": headers,
-            "queryStringParameters": {},
-            "requestContext": {},
-            "body": json.dumps(event),
-            "isBase64Encoded": False,
-        }
-    r = requests.post(ryhti_client_url, data=json.dumps(payload))
-    assert r.status_code == HTTPStatus.OK
-
-    data = r.json()
-    assert data["statusCode"] == HTTPStatus.NOT_FOUND
-    if request_shape == "direct":
-        assert data["encoding"] == "gzip+base64"
-    elif request_shape == "api_gateway":
-        assert data["headers"] == {"Content-Encoding": "gzip"}
-        assert data["isBase64Encoded"] is True
-    body = json.loads(gzip.decompress(base64.b64decode(data["body"])))
-    assert body == {
-        "title": "Plan not found.",
-        "details": {"error": f"Plan '{plan_uuid}' does not exist."},
-        "ryhti_response": None,
-    }
+# Job mode: the API runs jobs inline until #704, so a submitted job has run by
+# the time the submit call answers.
 
 
-# Job mode: the dev compose setup runs jobs inline (JOB_RUNNER=inline), so a
-# submitted job has run by the time the submit call answers.
-
-
-def post_event(
-    url: str,
-    event: dict[str, Any],
-    request_shape: str = "direct",
-    headers: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    """POST an event in the given request shape and return the lambda response.
-
-    The body of an uncompressed API gateway response is parsed, so both shapes
-    give the same response.
-    """
-    payload: dict[str, Any]
-    if request_shape == "direct":
-        payload = {**event, "headers": headers or {}}
-    elif request_shape == "api_gateway":
-        payload = {
-            "version": "2.0",
-            "headers": headers or {},
-            "queryStringParameters": {},
-            "requestContext": {},
-            "body": json.dumps(event),
-            "isBase64Encoded": False,
-        }
-    r = requests.post(url, data=json.dumps(payload))
-    assert r.status_code == HTTPStatus.OK
-    data = r.json()
-    if request_shape == "api_gateway" and not data.get("isBase64Encoded"):
-        data["body"] = json.loads(data["body"])
-    return data
-
-
-@pytest.mark.parametrize("request_shape", ["direct", "api_gateway"])
-def test_submit_job(
-    ryhti_client_url: str, complete_test_plan: Plan, request_shape: str
-) -> None:
+def test_submit_job(ryhti_client_url: str, complete_test_plan: Plan) -> None:
     """A request with the job flag is answered 202 with the id of its job."""
     event = {
         "action": "get_plan",
         "plan_uuid": complete_test_plan.id,
         "run_as_job": True,
     }
-    data = post_event(ryhti_client_url, event, request_shape)
+    data = post_event(ryhti_client_url, event)
 
     assert data["statusCode"] == HTTPStatus.ACCEPTED
     assert data["body"]["title"] == "Job submitted."
@@ -1522,51 +1398,9 @@ def test_get_upload_url_ignores_the_job_flag(
         assert conn.execute("SELECT count(*) FROM jobs.job").fetchone() == (0,)
 
 
-@pytest.mark.parametrize("request_shape", ["direct", "api_gateway"])
-def test_get_job_gzip_response(
-    ryhti_client_url: str, complete_test_plan: Plan, request_shape: str
-) -> None:
-    """A poll that accepts gzip gets the job gzipped and base64 encoded."""
-    plan_uuid = str(uuid.uuid4())
-    submitted = post_event(
-        ryhti_client_url,
-        {"action": "get_plan", "plan_uuid": plan_uuid, "run_as_job": True},
-    )
-    job_id = submitted["body"]["details"]["job_id"]
-
-    data = post_event(
-        ryhti_client_url,
-        {"action": "get_job", "job_id": job_id},
-        request_shape,
-        headers={"Accept-Encoding": "gzip"},
-    )
-
-    assert data["statusCode"] == HTTPStatus.OK
-    if request_shape == "direct":
-        assert data["encoding"] == "gzip+base64"
-    elif request_shape == "api_gateway":
-        assert data["headers"] == {"Content-Encoding": "gzip"}
-    body = json.loads(gzip.decompress(base64.b64decode(data["body"])))
-    assert body["details"] == {
-        "job_id": job_id,
-        "status": "done",
-        "result": {
-            "statusCode": HTTPStatus.NOT_FOUND,
-            "body": {
-                "title": "Plan not found.",
-                "details": {"error": f"Plan '{plan_uuid}' does not exist."},
-                "ryhti_response": None,
-            },
-        },
-    }
-
-
 @pytest.fixture
 def queued_job(session: Session) -> models.Job:
-    """A job that waits for its worker, as a submit with JOB_RUNNER=lambda leaves it.
-
-    The dev compose setup runs jobs inline, so the job row is written here.
-    """
+    """A job that waits to be run. The API runs jobs inline, so the row is written here."""
     plan_uuid = str(uuid.uuid4())
     job = models.Job(
         action="get_plan",
@@ -1579,35 +1413,11 @@ def queued_job(session: Session) -> models.Job:
     return job
 
 
-def test_worker_event_runs_a_queued_job(
+def test_request_with_only_a_job_id_cannot_run_a_job(
     ryhti_client_url: str, queued_job: models.Job
 ) -> None:
-    """The event that a JOB_RUNNER=lambda submit sends runs the job."""
-    r = requests.post(ryhti_client_url, data=json.dumps({"job_id": queued_job.id}))
-    assert r.status_code == HTTPStatus.OK
-
-    polled = post_event(
-        ryhti_client_url, {"action": "get_job", "job_id": queued_job.id}
-    )
-    assert polled["body"]["details"] == {
-        "job_id": queued_job.id,
-        "status": "done",
-        "result": {
-            "statusCode": HTTPStatus.NOT_FOUND,
-            "body": {
-                "title": "Plan not found.",
-                "details": {"error": f"Plan '{queued_job.plan_id}' does not exist."},
-                "ryhti_response": None,
-            },
-        },
-    }
-
-
-def test_api_gateway_request_cannot_run_a_job(
-    ryhti_client_url: str, queued_job: models.Job
-) -> None:
-    """Only a direct invocation runs a job, never a request through the API."""
-    data = post_event(ryhti_client_url, {"job_id": queued_job.id}, "api_gateway")
+    """A caller of the API cannot run a stored job by naming it."""
+    data = post_event(ryhti_client_url, {"job_id": queued_job.id})
 
     assert data["statusCode"] == HTTPStatus.BAD_REQUEST
     assert data["body"]["title"] == "Missing action."
