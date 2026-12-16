@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from ryhti_client.database_client import (
+from services.ryhti_client.ryhti_client.database_client import (
     DatabaseClient,
     PlanAlreadyFinalError,
     PlanNotFoundError,

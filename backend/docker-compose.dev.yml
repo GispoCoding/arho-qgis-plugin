@@ -84,48 +84,6 @@ services:
       - ./database:/app/database:ro
       - ./services/secrets_helper.py:/app/services/secrets_helper.py:ro
 
-  ryhti_client:
-    build:
-      context: .
-      dockerfile: lambdas/ryhti_client/ryhti_client.Dockerfile
-    env_file:
-      - .env
-    environment:
-      - DB_INSTANCE_ADDRESS=db
-      - DB_INSTANCE_PORT=5432
-      - SYKE_APIKEY
-      - XROAD_HTTP_PORT=1080
-      - XROAD_SERVER_ADDRESS=mock_xroad
-      - XROAD_MEMBER_CLASS=COM
-      - XROAD_MEMBER_CODE=2455538-5
-      - XROAD_MEMBER_CLIENT_NAME=ryhti-gispo-client
-      - XROAD_SYKE_CLIENT_ID=test-id
-      - XROAD_SYKE_CLIENT_SECRET=test-secret
-      - RYHTI_FILES_BUCKET=ryhti-files
-      - AWS_ENDPOINT_URL_S3=http://s3:9000
-      - AWS_ACCESS_KEY_ID=s3dev
-      - AWS_SECRET_ACCESS_KEY=s3devsecret
-      - AWS_REGION_NAME=us-east-1
-      # The local Lambda emulator cannot invoke itself, so jobs run at once
-      # inside the submit call.
-      - JOB_RUNNER=inline
-      # A job still queued or running after this long has crashed. The same
-      # value as Terraform sets in AWS.
-      - JOB_TIME_LIMIT_SECONDS=900
-      # Without this the runtime drops our INFO logs, arho_timing lines included.
-      - AWS_LAMBDA_LOG_LEVEL=${AWS_LAMBDA_LOG_LEVEL:-INFO}
-    ports:
-      - ${RYHTI_CLIENT_PORT:-8083}:8080
-    depends_on:
-      - db
-      - mock_xroad
-      - s3
-    volumes:
-      - ./logs:/tmp/logs
-      - ./lambdas/ryhti_client/ryhti_client:/var/task/ryhti_client
-      - ./lambdas/ryhti_client/lambda_function.py:/var/task/lambda_function.py
-      - ./database:/var/task/database
-
   # The API (ADR 0010): the ryhti_client actions behind FastAPI.
   api:
     build:

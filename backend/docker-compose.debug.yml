@@ -1,23 +1,27 @@
 name: arho
 
-# Overrides for debugging the ryhti_client lambda from VS Code.
+# Overrides for debugging the API from VS Code.
 # Usage:
 #   make dev-debug-ryhti
-# or, after make dev-secrets has written the secret files that the db container mounts:
-#   docker compose -f docker-compose.dev.yml -f docker-compose.debug.yml up -d ryhti_client
+# or, after make dev-secrets has written the secret files that the services mount:
+#   docker compose -f docker-compose.dev.yml -f docker-compose.debug.yml up -d api
 #
-# Then attach VS Code using the "backend: attach to ryhti_client (docker)" launch config of arho.code-workspace.
+# Then attach VS Code using the "backend: attach to the API (docker)" launch config of arho.code-workspace.
 
 services:
-  ryhti_client:
-    entrypoint: ["/bin/sh", "-c"]
+  api:
+    # The image has no debugpy and its file system is read-only, so debugpy is
+    # installed into the tmpfs /tmp.
     command:
-      - pip install --quiet debugpy && exec /lambda-entrypoint.sh lambda_function.handler
+      - sh
+      - -c
+      - pip install --quiet --no-cache-dir --target /tmp/debugpy debugpy && exec python -m services.ryhti_client
     ports:
       # Host port 5679: QGIS listens on 5678 when the plugin is debugged.
       - "5679:5678"
     environment:
+      - PYTHONPATH=/tmp/debugpy
       - DEBUGPY=1
-      # Set DEBUGPY_WAIT=1 to block lambda startup until VS Code attaches
-      # (useful for debugging module-level / cold-start code).
+      # Set DEBUGPY_WAIT=1 to block the start until VS Code attaches
+      # (useful for debugging module-level code).
       - DEBUGPY_WAIT=1

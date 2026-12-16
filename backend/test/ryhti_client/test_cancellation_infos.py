@@ -20,9 +20,9 @@ from shapely.geometry import box
 from sqlalchemy import select
 
 from database import models
-from ryhti_client.database_client import DatabaseClient
-from ryhti_client.plan_copier import CopyPlanData
-from ryhti_client.serializer import to_json_dict
+from services.ryhti_client.ryhti_client.database_client import DatabaseClient
+from services.ryhti_client.ryhti_client.plan_copier import CopyPlanData
+from services.ryhti_client.ryhti_client.serializer import to_json_dict
 
 if TYPE_CHECKING:
     from typing import Any

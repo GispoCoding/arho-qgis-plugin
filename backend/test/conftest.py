@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import sys
 import time
 import timeit
 import uuid
@@ -36,9 +35,6 @@ from services.secrets_helper import read_dba_credentials, read_su_credentials
 if TYPE_CHECKING:
     from geoalchemy2 import WKBElement
     from pytest_docker.plugin import Services
-
-# A little hack to make sure the ryhti_client package can be found during tests
-sys.path.append("lambdas/ryhti_client")
 
 
 USE_DOCKER = (
