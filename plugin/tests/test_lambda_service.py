@@ -434,8 +434,8 @@ def test_format_error_body_variants():
     assert LambdaClient._format_error_body({"title": "", "details": "just text"}) == "just text"
 
 
-def test_api_gateway_error_reply_uses_lambda_error_body(service):
-    """4xx replies through API Gateway carry the (gzipped) lambda error body."""
+def test_error_reply_uses_the_error_body(service):
+    """4xx replies carry the (gzipped) error body."""
     failed = signal_spy(service.validation_failed)
     body = {
         "title": "Plan matter actions not supported.",
@@ -452,29 +452,6 @@ def test_api_gateway_error_reply_uses_lambda_error_body(service):
     assert reply.deleted
     assert len(failed) == 1
     assert failed[0][0] == "Plan matter actions not supported. Plan matter support has been removed from Arho."
-
-
-def test_direct_invocation_error_passes_string_to_error_handler(service):
-    """The direct-invocation non-200 branch must emit a str, not a dict, on str-typed signals."""
-    failed = signal_spy(service.validation_failed)
-    envelope = {
-        "statusCode": 405,
-        "body": {
-            "title": "Plan matter actions not supported.",
-            "details": {"error": "Plan matter support has been removed from Arho."},
-            "ryhti_response": None,
-        },
-    }
-    reply = FakeReply(
-        data=json.dumps(envelope).encode("utf-8"),
-        action=LambdaService.ACTION_VALIDATE_PLAN_MATTERS,
-        url="http://localhost:8000/lambda",  # direct invocation, not API Gateway
-    )
-    service._client._handle_response(reply)
-    assert reply.deleted
-    assert len(failed) == 1
-    assert isinstance(failed[0][0], str)
-    assert "Plan matter actions not supported." in failed[0][0]
 
 
 # ------------------------------------------------------- cancelling in flight requests
@@ -546,14 +523,10 @@ def test_closing_the_post_plan_dialog_cancels_the_request(iface, monkeypatch, fl
 # ------------------------------------------------------------------ finalize plan
 
 
-def _finalize_reply(body: dict, status_code: int, *, direct: bool = False) -> FakeReply:
-    """A finalize_plan reply by direct invocation (envelope), or a 409 through API Gateway (HTTP status)."""
-    if direct:
-        return FakeReply(
-            data=json.dumps({"statusCode": status_code, "body": body}).encode("utf-8"),
-            action=LambdaService.ACTION_FINALIZE_PLAN,
-            url="http://localhost:8000/lambda",
-        )
+def _finalize_reply(body: dict, status_code: int) -> FakeReply:
+    """A finalize_plan reply: 200 with its body, or a gzipped 409, which Qt reports as an error."""
+    if status_code == HTTPStatus.OK:
+        return FakeReply(data=json.dumps(body).encode("utf-8"), action=LambdaService.ACTION_FINALIZE_PLAN)
     assert status_code == HTTPStatus.CONFLICT
     return FakeReply(
         data=gzip.compress(json.dumps(body).encode("utf-8")),
@@ -596,17 +569,16 @@ def test_a_plan_made_final_emits_the_repeal_counts(service):
         "ryhti_response": {"status": 200, "errors": [], "warnings": []},
     }
 
-    service._client._handle_response(_finalize_reply(body, HTTPStatus.OK, direct=True))
+    service._client._handle_response(_finalize_reply(body, HTTPStatus.OK))
 
     assert finalized == [({"repealed_plans": 1, "repealed_plan_objects": 2},)]
 
 
-@pytest.mark.parametrize("direct", [False, True], ids=["api_gateway", "direct"])
-def test_a_plan_that_fails_validation_hands_the_errors_on(service, critical_boxes, direct):
+def test_a_plan_that_fails_validation_hands_the_errors_on(service, critical_boxes):
     validation_failed = signal_spy(service.plan_finalize_validation_failed)
     body = {"title": "Plan did not pass Ryhti validation.", "details": {}, "ryhti_response": VALIDATION_ERRORS}
 
-    service._client._handle_response(_finalize_reply(body, HTTPStatus.CONFLICT, direct=direct))
+    service._client._handle_response(_finalize_reply(body, HTTPStatus.CONFLICT))
 
     assert validation_failed == [(VALIDATION_ERRORS,)]
     assert critical_boxes == []
