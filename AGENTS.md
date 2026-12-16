@@ -3,8 +3,8 @@
 Monorepo of ARHO, a land use planning system for the Finnish Ryhti data model.
 
 - `plugin/`: the QGIS plugin `arho_feature_template`. Read `plugin/AGENTS.md` before work there.
-- `backend/`: the PostGIS database, the management services, the `ryhti_client` lambda and
-  the Terraform. Read `backend/AGENTS.md` before work there.
+- `backend/`: the PostGIS database, the management services, the API and the Terraform.
+  Read `backend/AGENTS.md` before work there.
 - `web/`: the website with the user manual of the plugin, built with Zensical. Read
   `web/AGENTS.md` before work there.
 - `docs/`: documents about all parts. `docs/development.md` has the setup for
@@ -18,10 +18,10 @@ Run the commands of a part from its folder.
 - Tables: the plugin edits the database through QGIS layers. `backend/database/models.py`
   and `backend/database/codes.py` define the tables that the plugin layers and
   `plugin/qgisprojekti.qgz` read and write.
-- Lambda: the plugin calls the `ryhti_client` lambda.
-  `backend/lambdas/ryhti_client/lambda_function.py` is the server side,
-  `plugin/arho_feature_template/core/lambda_service.py` the client side, and
-  `backend/docs/ryhti-client-jobs.md` the API.
+- API: the plugin calls the API (`POST /v0/ryhti`), or the `ryhti_client` Lambda through
+  AWS API Gateway on AWS. `backend/services/ryhti_client/app.py` is the server side,
+  `plugin/arho_feature_template/core/lambda_client.py` and `lambda_service.py` the client
+  side, and `backend/docs/ryhti-client-jobs.md` the API.
 - User manual: `USER_MANUAL_URL` in `plugin/arho_feature_template/plugin.py` opens the
   `manual/` section of the website in `web/`.
 
