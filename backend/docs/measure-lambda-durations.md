@@ -100,8 +100,8 @@ filter message like 'arho_timing job_id='
 ```
 
 A job that the lambda timeout or a lack of memory stops logs neither line;
-`get_job` reports it as `failed` once it is past the time limit. Locally, with
-`JOB_RUNNER=inline`, the job runs inside the submit call: there is no
+`get_job` reports it as `failed` once it is past the time limit. In the API
+(locally too), the job runs inside the submit call until #704: there is no
 `job:<action>` line, and the `submit:<action>` line holds the whole run.
 
 ## Duration per step of an export
@@ -140,11 +140,9 @@ variable on the lambda, invoke once, read the logs, then remove the variable.
 - `PROFILE_PYTHON=1` runs cProfile around the serialization and logs the 30
   slowest calls as `arho_profile label=get_plan_dictionary`.
 
-Locally, put the variables in `.env` and run
+Locally, put the variables in `.env`, recreate the API with `make up`, run
 `make dev-ryhti-export uuid=<plan-uuid>`, then read `docker compose -f
-docker-compose.dev.yml logs ryhti_client`. The dev container sets
-`AWS_LAMBDA_LOG_LEVEL=INFO`, because the lambda runtime drops INFO logs without
-it.
+docker-compose.dev.yml logs api`. The API logs at `INFO` by default.
 
 ## Reading the numbers
 
