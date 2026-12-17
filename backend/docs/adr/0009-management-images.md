@@ -92,15 +92,16 @@ in three points; their text is updated with the pull requests that implement the
 - The management services mount the rendered registry as well as `db-admin`. They see the
   tenants' SYKE and X-Road credentials, which are on the server anyway. The API still never
   mounts `db-admin`, and the deploy still fails if it does.
-- The registry model lives in a package of its own, `backend/services/tenants/`, a shared
-  module (see "Shared modules and operator commands") that every image that reads the
+- The registry model lives in a module of its own, `backend/services/tenants_helper.py`, a
+  shared module (see "Shared modules and operator commands") that every image that reads the
   registry copies in, as all images copy `database/`. It does not belong to the API or to
-  `database/`. Its commands are `python -m services.tenants check` and `render`, run in the
+  `database/`. It reads its files through `secrets_helper`, which never imports it. Its
+  commands are `python -m services.tenants_helper check` and `render`, run in the
   db_manager image. `check` also checks that `db-admin` and `db-su` list exactly the registry's
   tenants, and, given `tofu output -json`, that the registry's addresses match the clusters.
 
 Every command that works on tenant databases first loads and checks the registry and its
-credential file, with the same code as `services.tenants check`. If any check fails, it touches no
+credential file, with the same code as `services.tenants_helper check`. If any check fails, it touches no
 tenant. A tenant with an address is migrated and loaded whether it is enabled or not, so its
 schema stays current until it is offboarded; a tenant without an address is still being
 onboarded and is skipped.
@@ -108,7 +109,8 @@ onboarded and is skipped.
 ## Shared modules and operator commands
 
 Code that several images need, and that is not a service of its own, is a shared module of
-the `services` package: `services/secrets_helper.py` (#707) and `services/tenants/` (#709).
+the `services` package: `services/secrets_helper.py` (#707) and `services/tenants_helper.py`
+(#709).
 Each is copied into every image that needs it, together with its commands, so a command is
 in more images than the ones that run it. A Compose service definition decides which image
 runs a command, and with which user, mounts and network. The operator commands run in the
@@ -118,7 +120,7 @@ neither a new image nor a db_manager command is needed for them:
 | Command | Where it runs | Runs as | Mounts | Network |
 |---|---|---|---|---|
 | `python -m services.secrets_helper check` | server: deploy agent, Ansible | root, no capabilities | the secrets' source directory, read-only | none |
-| `python -m services.tenants check`, `render` | an operator's machine | the operator | the decrypted registry, `db-admin`, `db-su`, `tofu output -json` | none |
+| `python -m services.tenants_helper check`, `render` | an operator's machine | the operator | the decrypted registry, `db-admin`, `db-su`, `tofu output -json` | none |
 
 db_manager's own command line keeps only the database commands. If the image's name becomes
 misleading, it can be renamed; nothing else depends on it.
@@ -210,7 +212,8 @@ only difference between development, the tests and the server:
 `make dev-secrets` plays the part of Ansible. It writes:
 
 - `db-admin.yaml` and `db-su.yaml` from `DBA_USER`, `DBA_USER_PW`, `SU_USER` and
-  `SU_USER_PW`, for the one development tenant, `TENANT_ID`;
+  `SU_USER_PW`, for the two tenants of the local registry (from #709; before, for the one
+  tenant `TENANT_ID`);
 - `postgres-user` and `postgres-password`, the SU login as plain values, for the
   development database container, which reads them through `POSTGRES_USER_FILE` and
   `POSTGRES_PASSWORD_FILE`. That container stands in for the cluster, whose SU UpCloud sets
@@ -218,10 +221,13 @@ only difference between development, the tests and the server:
   the two differ;
 - from #703 until #766, `api-db.yaml`, the DBA login again, for the API;
 - `mml-apikey` from `MML_APIKEY`, and every other key in the same way;
-- from #711 on, `tenants.yaml`: a registry with the development tenant, rendered by
-  `python -m services.tenants render`, the code that renders the server's registry. So
-  `TENANT_SECRET` is stored as its hash and checked by the same model; the plugin, run
-  locally, sends the plain `TENANT_SECRET`.
+- from #709 on, `tenants.yaml`: the local registry, rendered by
+  `python -m services.tenants_helper render`, the code that renders the server's registry.
+  It has `local: true` and two tenants, `dev` and a second one, each on its own Postgres
+  container of `docker-compose.dev.yml`, with `sslmode` `disable`; their tenant secrets come
+  from `.env`. So the secrets are stored as their hashes and checked by the same model; the
+  plugin, run locally, sends the plain secret. The test session renders the same registry,
+  so development and tests use one registry, and #711 migrates both tenants through it.
 
 Compose can also make a secret from an environment variable (an `environment:` source), which
 would read `.env` directly, but it refuses that for `read_only` services. The services stay
@@ -329,12 +335,14 @@ The secrets have their own tests (#707):
 - #706: the Object Storage endpoint and bucket in `config.env`, its keys in
   `object-storage.yaml` for the API.
 - #709: the API connects with each request's login; it keeps `api-db.yaml` only for the
-  development fallback; its tests pass a login with each call; the registry model in
-  `services/tenants/`, with `python -m services.tenants check`
-  and `render` run in the db_manager image; the text of [0003](0003-tenant-registry.md) ("Code"). Before #711.
+  development fallback (`ARHO_DEV_LOGIN_FALLBACK`); its tests pass a login with each call;
+  the registry model in `services/tenants_helper.py`, with
+  `python -m services.tenants_helper check` and `render` run in the db_manager image; the
+  local registry with two tenants and a second Postgres container, written by
+  `make dev-secrets`; the text of [0003](0003-tenant-registry.md) ("Code"). Before #711.
 - #711: the tenant argument; every tenant with an address, enabled or not; the checks before
-  any tenant is touched; the management services mount the rendered registry and `db-admin`;
-  `make dev-secrets` writes the development registry;
+  any tenant is touched; the management services mount the rendered registry and `db-admin`,
+  and connect through `connection_parameters` of `services/tenants_helper.py`;
   the text of [0005](0005-database-credentials-per-tenant.md) ("Management containers").
 - #703: ryhti_client as a web service instead of the API Gateway event handler, with the
   same actions and responses and a health endpoint: the new server code. Its image runs as

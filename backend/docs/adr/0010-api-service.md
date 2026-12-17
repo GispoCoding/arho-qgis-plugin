@@ -100,12 +100,18 @@ Changed, because a web server needs it:
   25 ms, and each new connection is a new server process that loads the table definitions
   and PostGIS before its first query. That cost is accepted until it matters. Keeping
   connections warm across requests would need a pool per login, because from #709 on each
-  request brings its own: a question for #709.
+  request brings its own. #709 decided against it: such a pool would keep each user's
+  password in memory after the request, which [0004](0004-api-sign-in.md) does not allow,
+  so the engine per request stays, with one more connection for the sign-in check.
 - The `Received payload` line logs at `debug`, on `getLogger(__name__)` instead of the root
   logger (see "Logging").
 
 Kept as it is: everything else. The module-level `os.environ` reads stay, and there is no
-settings object: #709 and #712 move the tenant settings to the registry anyway. The S3
+settings object: #709 and #712 move the tenant settings to the registry anyway. From #709 the
+registry is read at import as well, with `read_tenant_registry()` of
+`services/tenants_helper.py`, so a missing, plain or broken registry stops the API before it
+listens. The registry is the same for every request; the tenant and the login of a request
+never go into module-level state. The S3
 client stays a module-level boto3 client, configured as before, until #706. The debugpy
 block stays, and `make dev-debug-ryhti` starts the new service for the debugger. Comments
 and docstrings that say "lambda" stay, unless they describe deleted code.
