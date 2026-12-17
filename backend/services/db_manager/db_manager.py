@@ -32,7 +32,8 @@ if TYPE_CHECKING:
 Hame-ryhti database manager, adapted from Tarmo db_manager.
 """
 
-LOGGER = logging.getLogger()
+LOGGER = logging.getLogger(__name__)
+LOGGER.setLevel(logging.INFO)
 
 
 # The name of the cluster's maintenance database (ADR 0009). UpCloud's is defaultdb.
@@ -239,6 +240,7 @@ def migrate_db(version: str | None = None) -> None:
     )
     alembic_cfg = Config(Path("alembic.ini"))
     alembic_cfg.attributes["connection_parameters"] = connection_params
+    alembic_cfg.attributes["configure_logger"] = False  # Keep our logging
     script = ScriptDirectory.from_config(alembic_cfg)
 
     current = current_revision(alembic_cfg)
