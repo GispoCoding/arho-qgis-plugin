@@ -33,8 +33,15 @@ services:
     volumes:
       - postgis-data:/var/lib/postgresql/data
       - ./pg_dumps:/opt/pg_backups
-
     command: ["postgres", "-c", "log_statement=all"]
+    healthcheck:
+      # Try out a healthcheck that checks postgis too:
+      # https://github.com/kartoza/docker-postgis/issues/420
+      test: psql -h localhost -U $SU_USER -d $DB_MAINTENANCE_NAME -c 'SELECT ST_Buffer( ST_SetSRID(ST_Point(0.0, 0.0)::GEOMETRY, 4326), 1) AS geom;'
+      interval: 5s
+      # New db connection takes some 300ms for some reason:
+      timeout: 1s
+      retries: 30
 
   db_manager:
     extends:
