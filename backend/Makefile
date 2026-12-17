@@ -28,9 +28,10 @@ dev-users:
 		GRANT arho_read_only TO ro_user;\
 	"
 
-dev-populate-test-data:
-	@echo "Populating database with test data..."
-	docker compose -f docker-compose.dev.yml run --rm db pg_restore -h db -d hame -U postgres --disable-triggers /opt/pg_backups/sample_data.dump
+# TODO: Update sample data. Currently sample data is out of date and does not work.
+# dev-populate-test-data:
+# 	@echo "Populating database with test data..."
+# 	docker compose -f docker-compose.dev.yml run --rm db pg_restore -h db -d hame -U postgres --disable-triggers /opt/pg_backups/sample_data.dump
 
 dev-koodistot: dev-secrets
 	@echo "Loading Koodistot data..."
