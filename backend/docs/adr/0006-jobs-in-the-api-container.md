@@ -94,9 +94,8 @@ deploy, and the old container's jobs finish in the background.
 - API changes must stay backward compatible within a release, because the old and the new API
   serve requests side by side during a deploy, as the schema must
   ([0007](0007-deploy-process.md)).
-- The per-tenant job limit and the rate limits of [0004](0004-api-sign-in.md) are counted per
-  container, so a tenant can have 2 jobs in each container during a deploy. A shared store
-  comes with the second replica.
+- The per-tenant job limit is counted per container, so a tenant can have 2 jobs in each
+  container during a deploy. A shared store comes with the second replica.
 - A test on the test platform runs a job of about a minute through a deploy while requests
   keep coming: no request gets `502`, the job ends `done`, and the new container answers its
   poll.

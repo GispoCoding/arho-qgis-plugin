@@ -29,8 +29,8 @@ The entry point is `python -m services.ryhti_client`, as for the management imag
 
 - `proxy_headers` is on, and uvicorn reads the trusted proxy from `FORWARDED_ALLOW_IPS`,
   by default `127.0.0.1`, which trusts no one inside a container. On the server it is
-  nginx's fixed address in the Compose network (#717), so the per-address limit of #709
-  sees the real client. It is never `*`.
+  nginx's fixed address in the Compose network (#717), so the access log and the log of
+  failed sign-ins (#709) see the real client. It is never `*`.
 - Graceful shutdown has no time limit of its own. Compose's `stop_grace_period` is the one
   outer bound ([0006](0006-jobs-in-the-api-container.md)).
 

@@ -41,13 +41,24 @@ The tenant secret is the first gate, in front of the database. It also covers a 
 separate clusters do not: decision 4 gives every cluster the same role names, so one person's
 password could happen to work on another tenant's cluster.
 
-## Rate limits
+## Failed sign-ins
 
-Failed attempts are limited per source address and per `tenant_id`, and a burst of failures
-raises an alert in Grafana ([transition plan](../transition-plan.md) decision 9). There is no lockout, because a lockout would
-let anyone block a customer by sending its `tenant_id` with wrong secrets. The counters are
-kept in memory per API replica; with several replicas the real limit is that many times
-higher, until a shared store is added with the second replica.
+The API does not limit failed sign-ins. It logs each one at `WARNING` with the reason
+(unknown tenant, disabled tenant, wrong tenant secret, failed database login), the
+`tenant_id` and the source address, never the secret or the login, and a burst of failures
+per tenant or per address raises an alert in Grafana
+([transition plan](../transition-plan.md) decision 9).
+
+A limit was planned and dropped. The API is reachable only from the tenants' access paths,
+not from the internet, and a limit would not stop the guessing that is possible from there.
+A tenant secret is a random 256-bit token, which cannot be guessed at any rate. A database
+password can be guessed only by someone who already holds their own tenant's secret, and
+they can usually reach that tenant's cluster directly, where PostgreSQL has no limit either
+(see "Open question: direct database connections"). A limit in the API would close one of
+two doors, and could lock out a whole office behind one shared address. The alert sees a
+guessing attempt through the API; failed logins in the clusters' own logs would cover the
+other door. If the API ever becomes reachable from wider networks than the tenants' access
+paths, a limit comes back first.
 
 ## Transport
 
