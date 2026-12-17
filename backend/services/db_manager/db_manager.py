@@ -260,28 +260,23 @@ def migrate_db(version: str | None = None) -> None:
         raise CommandError(msg) from error
 
     if version is None:
-        LOGGER.info("Upgrading the database from %s to head.", current)
-        command.upgrade(alembic_cfg, "head")
-        return
+        version = "head"
+    up_steps = version.startswith("+")
+    down_steps = version.startswith("-")
+    target = None  # None is base
+    if not (up_steps or down_steps):
+        # Resolves head too. CommandError if not known
+        target_script = script.get_revision(version)
+        target = target_script.revision if target_script else None
+        if target == current:
+            LOGGER.info("The database is already at %s.", current)
+            return
 
-    if version.startswith("+"):
-        LOGGER.info("Upgrading the database from %s by %s.", current, version)
+    if up_steps or (not down_steps and is_ancestor(script, current, target)):
+        LOGGER.info("Upgrading the database from %s to %s.", current, version)
         command.upgrade(alembic_cfg, version)
-        return
-    if version.startswith("-"):
-        LOGGER.info("Downgrading the database from %s by %s.", current, version)
-        command.downgrade(alembic_cfg, version)
-        return
-
-    target_script = script.get_revision(version)  # CommandError if not known
-    target = target_script.revision if target_script else None  # None is base
-    if target == current:
-        LOGGER.info("The database is already at %s.", current)
-    elif is_ancestor(script, current, target):
-        LOGGER.info("Upgrading the database from %s to %s.", current, target)
-        command.upgrade(alembic_cfg, version)
-    elif is_ancestor(script, target, current):
-        LOGGER.info("Downgrading the database from %s to %s.", current, target)
+    elif down_steps or is_ancestor(script, target, current):
+        LOGGER.info("Downgrading the database from %s to %s.", current, version)
         command.downgrade(alembic_cfg, version)
     else:
         msg = f"Revision {version} is on another branch than {current}."
