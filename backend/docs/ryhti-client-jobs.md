@@ -4,7 +4,9 @@ The API gateway stops every request after 29 seconds. An action that takes longe
 (a large plan export or import, a WFS import of many plans, a validation that waits
 on the Ryhti API) then fails for the caller, even when the lambda finishes the work.
 Job mode avoids this: the caller submits the request as a job, gets a `job_id` at
-once and polls for the answer.
+once and polls for the answer. The API of the shared platform
+([ADR 0010](adr/0010-api-service.md)) takes the same requests; until #704 it runs each
+job inside the submit call (see [Good to know](#good-to-know)).
 
 This page is for the developer of an API client, such as the QGIS plugin. Without the
 job flag every action works as before, so a client can move to job mode one action at
@@ -23,7 +25,7 @@ the JSON value `true` turns job mode on.
 }
 ```
 
-The lambda checks the request first. A request that cannot run is refused at once,
+The backend checks the request first. A request that cannot run is refused at once,
 with the same answer as without the flag, and no job is created (see
 [Error codes](#error-codes)). Otherwise the answer is `202`:
 
@@ -98,7 +100,7 @@ for a plan that does not exist, makes a `done` job with that `404` in `result`. 
 it as you would handle the answer without the flag.
 
 `failed` means that there is no answer. Show a generic error. The details are in the
-lambda log only.
+backend log only.
 
 ### Stale jobs
 
@@ -108,8 +110,8 @@ failure. So `get_job` reports `failed` for a job that is still
 - `queued` longer than the job time limit after it was created, or
 - `running` longer than the job time limit after it started.
 
-The job time limit equals the lambda timeout: 900 seconds (15 minutes) in AWS. A job
-past the limit is never started later.
+The job time limit equals the lambda timeout: 900 seconds (15 minutes) in AWS, and the
+same in the API (`JOB_TIME_LIMIT_SECONDS`). A job past the limit is never started later.
 
 ### Retention
 
@@ -171,8 +173,9 @@ Every error answer carries a message in `details.error`.
   as it does not stop two calls without the flag. Do not submit the same action twice.
 - The `download_url` in the result of a `get_plan` job expires one hour after the job
   ran, so fetch it soon after the job is `done`.
-- The examples show the JSON body of a request through the API gateway. A direct
-  lambda invocation, as in local development, sends the same keys in the event and
-  gets `{"statusCode": ..., "body": {...}}` back.
-- In local development (`JOB_RUNNER=inline`), the job runs inside the submit call, so
-  the submit answers only after the job is `done` or `failed`. The API is the same.
+- The examples show the JSON body of a request. The API and the AWS API Gateway both
+  take it as the HTTP body, and answer with the action's status as the HTTP status and
+  its body as JSON.
+- In the API until #704, and so in local development, the job runs inside the submit
+  call, so the submit answers only after the job is `done` or `failed`. The requests
+  and answers are the same.

@@ -10,7 +10,8 @@ from qgis.PyQt.QtNetwork import QNetworkReply
 from arho_feature_template.core.lambda_client import LambdaClient
 
 GATEWAY_URL = "https://abc.execute-api.eu-central-1.amazonaws.com/v0/ryhti"
-DIRECT_URL = "http://localhost:8083/2015-03-31/functions/function/invocations"
+# The API in local development (backend/docs/adr/0010-api-service.md)
+LOCAL_URL = "http://localhost:8084/v0/ryhti"
 
 
 class FakeRequest:

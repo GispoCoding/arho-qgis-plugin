@@ -8,9 +8,8 @@ services:
   koodistot_loader:
     volumes: !reset null
 
-  ryhti_client:
-    volumes: !override
-      - ./logs:/var/task/logs
+  api:
+    volumes: !reset null
 
   mml_loader:
     volumes: !reset null

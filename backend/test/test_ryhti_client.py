@@ -15,9 +15,9 @@ from sqlalchemy.orm import Session
 
 from database import codes, models
 from database.base import PROJECT_SRID
-from ryhti_client.database_client import DatabaseClient
-from ryhti_client.ryhti_client import RyhtiClient
-from ryhti_client.serializer import to_json_dict
+from services.ryhti_client.ryhti_client.database_client import DatabaseClient
+from services.ryhti_client.ryhti_client.ryhti_client import RyhtiClient
+from services.ryhti_client.ryhti_client.serializer import to_json_dict
 
 from .conftest import ReturnSame, deepcompare
 
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from database.base import VersionedBase
-    from ryhti_client.serializer import PlanSerializer
+    from services.ryhti_client.ryhti_client.serializer import PlanSerializer
 
 mock_rule = "random_rule"
 mock_error_string = "There is something wrong with your plan! Good luck!"

@@ -32,8 +32,10 @@ class DbUser(Enum):
     SU = "su"
 
 
-# Only the ryhti_client Lambda reads credentials from the environment, until #708
-# removes it. Everything else reads them from files (secrets_helper).
+# local_user_credentials, get_secret and get_user_credentials exist only so that the
+# Lambdas in lambdas/ still import. They read credentials and API keys from the
+# environment; the services read them from files (secrets_helper). Remove them, and the
+# fallback in get_connection_parameters, when lambdas/ is removed from main.
 local_user_credentials = {
     DbUser.DBA: UserCredentials(user=username, password=password)
     if (username := os.environ.get("DBA_USER"))
@@ -67,6 +69,7 @@ def get_connection_parameters(
     user_credentials: UserCredentials | None = None, db_name: str | None = None
 ) -> ConnectionParameters:
     if user_credentials is None:
+        # For the Lambdas only; remove with get_user_credentials.
         user_credentials = get_user_credentials(DbUser.DBA)
     if db_name is None:
         db_name = os.environ["DB_MAIN_NAME"]

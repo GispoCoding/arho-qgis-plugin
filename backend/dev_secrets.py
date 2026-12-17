@@ -39,12 +39,17 @@ def dev_secret_files() -> dict[str, str]:
     return {
         "db-admin.yaml": _credentials(tenant, "DBA_USER", "DBA_USER_PW"),
         "db-su.yaml": _credentials(tenant, "SU_USER", "SU_USER_PW"),
+        # The API's temporary login until #709: the DBA login, because the QGIS
+        # roles cannot write the jobs schema.
+        "api-db.yaml": _credentials(tenant, "DBA_USER", "DBA_USER_PW"),
         # The development database container reads its SU credentials from these two,
         # as plain values.
         "postgres-user": _required("SU_USER") + "\n",
         "postgres-password": _required("SU_USER_PW") + "\n",
         # Optional: without a key, mml_loader fails with an empty key.
         "mml-apikey": os.environ.get("MML_APIKEY", "") + "\n",
+        # Optional: without a key, the API does not start, as the Lambda did not.
+        "syke-apikey": os.environ.get("SYKE_APIKEY", "") + "\n",
     }
 
 

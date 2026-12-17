@@ -16,6 +16,10 @@ secrets:
     file: ${SECRETS_DIR:-./secrets}/postgres-user
   postgres-password:
     file: ${SECRETS_DIR:-./secrets}/postgres-password
+  api-db.yaml:
+    file: ${SECRETS_DIR:-./secrets}/api-db.yaml
+  syke-apikey:
+    file: ${SECRETS_DIR:-./secrets}/syke-apikey
 
 services:
   db:
@@ -80,16 +84,19 @@ services:
       - ./database:/app/database:ro
       - ./services/secrets_helper.py:/app/services/secrets_helper.py:ro
 
-  ryhti_client:
+  # The API (ADR 0010): the ryhti_client actions behind FastAPI.
+  api:
     build:
       context: .
-      dockerfile: lambdas/ryhti_client/ryhti_client.Dockerfile
-    env_file:
-      - .env
+      dockerfile: services/ryhti_client/ryhti_client.Dockerfile
+    # Only the settings that are not secret. The secrets are files (ADR 0009,
+    # "Secrets"). The X-Road and S3 values are for the local mocks; #712 and #706
+    # move them.
     environment:
       - DB_INSTANCE_ADDRESS=db
       - DB_INSTANCE_PORT=5432
-      - SYKE_APIKEY
+      - DB_MAIN_NAME=${DB_MAIN_NAME}
+      - TENANT_ID=${TENANT_ID}
       - XROAD_HTTP_PORT=1080
       - XROAD_SERVER_ADDRESS=mock_xroad
       - XROAD_MEMBER_CLASS=COM
@@ -102,25 +109,41 @@ services:
       - AWS_ACCESS_KEY_ID=s3dev
       - AWS_SECRET_ACCESS_KEY=s3devsecret
       - AWS_REGION_NAME=us-east-1
-      # The local Lambda emulator cannot invoke itself, so jobs run at once
-      # inside the submit call.
-      - JOB_RUNNER=inline
-      # A job still queued or running after this long has crashed. The same
-      # value as Terraform sets in AWS.
+      # A job still queued or running after this long has crashed.
       - JOB_TIME_LIMIT_SECONDS=900
-      # Without this the runtime drops our INFO logs, arho_timing lines included.
-      - AWS_LAMBDA_LOG_LEVEL=${AWS_LAMBDA_LOG_LEVEL:-INFO}
+      # DEBUG logs the request payloads of our code only (ADR 0010, "Logging").
+      - RYHTI_CLIENT_LOG_LEVEL=${RYHTI_CLIENT_LOG_LEVEL:-INFO}
+      - PROFILE_SQL=${PROFILE_SQL:-}
+      - PROFILE_PYTHON=${PROFILE_PYTHON:-}
+    secrets:
+      - api-db.yaml
+      - syke-apikey
+    # The image's user, stated here so that check_secrets can check the owners.
+    user: "10002:10002"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    # save_json writes the Ryhti JSON into /tmp/logs.
+    tmpfs:
+      - /tmp:uid=10002,gid=10002
     ports:
-      - ${RYHTI_CLIENT_PORT:-8083}:8080
+      - ${API_PORT:-8084}:8000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     depends_on:
       - db
       - mock_xroad
       - s3
     volumes:
-      - ./logs:/tmp/logs
-      - ./lambdas/ryhti_client/ryhti_client:/var/task/ryhti_client
-      - ./lambdas/ryhti_client/lambda_function.py:/var/task/lambda_function.py
-      - ./database:/var/task/database
+      - ./services/ryhti_client:/app/services/ryhti_client:ro
+      - ./database:/app/database:ro
+      - ./services/secrets_helper.py:/app/services/secrets_helper.py:ro
 
   mml_loader:
     extends:

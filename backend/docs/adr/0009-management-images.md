@@ -20,9 +20,10 @@ built, deployed or tested, and they are deleted when AWS is retired (#738).
 `make build-lambda` is removed, so an AWS deploy from `main` fails instead of pushing images
 that are not Lambda images.
 
-The ryhti_client Lambda container stays in `docker-compose.dev.yml` and in the tests until
-#703 replaces it. The tests of its actions then run on a database that the new db_manager
-created and migrated.
+The ryhti_client Lambda container stayed in `docker-compose.dev.yml` and in the tests until
+#703 replaced it with the API ([0010](0010-api-service.md)). The tests of its actions now
+run against the API, on a database that the new db_manager created and migrated. Its code
+stays in `backend/lambdas/` for reference, like the other copies.
 
 ## The image
 
@@ -181,12 +182,12 @@ secrets. The database credentials are `UserCredentials`, the pydantic model of
 the same functions with the directory set to `secrets/` (below). No code reads a login or a key from an environment
 variable.
 
-The one exception is the ryhti_client Lambda, which stays in development and tests until
-#703 and #708 replace it, and which `main` does not change. It reads the DBA login and
-`SYKE_APIKEY` from the environment through `get_user_credentials` and `get_secret` of
-`database/db_helper.py`, so those functions stay, used by the Lambda alone, and its
-container keeps its environment variables. #708 deletes them with the Lambda container.
-The management services and their tests use only the loader.
+The one exception was the ryhti_client Lambda, which stayed in development and tests until
+#703 and #708 replaced it. It reads the DBA login and `SYKE_APIKEY` from the environment
+through `get_user_credentials` and `get_secret` of `database/db_helper.py`. Nothing on
+`main` runs it now, but those functions stay as long as the copies in `backend/lambdas/`
+do, because the copies import them (#738). The services and their tests use only the
+loader.
 
 Each secret is a Compose secret with a `file:` source, listed only under the services that
 may read it. Compose bind-mounts the file as it is on the host, so the host file's owner and
@@ -269,7 +270,7 @@ read-only mount with no capabilities; UID 10002 and root without capabilities co
 `docker-compose.dev.yml` runs the three images under their old service names in the
 `management` profile, so `docker compose up` does not start them. In development they mount
 their code read-only. The `dev-*` Make targets keep their names and use
-`docker compose run --rm`. The ryhti_client Lambda container stays until #703.
+`docker compose run --rm`. The ryhti_client Lambda container stayed until #703.
 
 The session fixture migrates the test database in-process, with `setup_db` and `migrate_db`
 of `services.db_manager`, so a failing migration shows as a failing fixture with its
@@ -337,7 +338,8 @@ The secrets have their own tests (#707):
   UID 10002, without `db-admin`, and reads `syke-apikey` and, until #709, its temporary
   login from `api-db.yaml`; `backend/lambdas/` leaves mypy.
 - #708: ryhti_client in development and tests, once #703 replaces its Lambda container;
-  `get_user_credentials`, `get_secret` and the Lambda's environment variables go with it.
+  the Lambda's environment variables go with it. `get_user_credentials` and `get_secret`
+  stay for the copies in `backend/lambdas/` until #738.
 - #718: the nightly code list load from cron; Ansible writes the secrets with their owners
   and modes and runs `make check-secrets`.
 - #748: `make check-secrets` in the server's `Makefile`; the deploy agent runs it before it
@@ -364,5 +366,5 @@ The secrets have their own tests (#707):
 - A secret that two UIDs read is written once per UID.
 - `.env` still holds the development logins and keys, but only `make dev-secrets` reads
   them; the code reads files, the same way in every environment.
-- Until #708 there are two ways to read the DBA login: the loader for the services and the
-  environment for the Lambda.
+- Since #708 the running code reads the DBA login one way, through the loader. The
+  environment path in `database/db_helper.py` stays only for the Lambda copies.

@@ -41,25 +41,28 @@ dev-koodistot: dev-secrets
 dev-setup-db: up dev-create-db dev-migrate-db dev-users dev-koodistot
 	@echo "Development database is set up"
 
+# The API of docker-compose.dev.yml (ADR 0010).
+API_URL = http://localhost:$(or $(API_PORT),8084)/v0/ryhti
+
 dev-ryhti-validate:
 	@echo "Validating plan $(uuid) with Ryhti API..."
-	curl -XPOST "http://localhost:8083/2015-03-31/functions/function/invocations" -d '{"action": "validate_plan", "plan_uuid": "$(uuid)"}'
+	curl -XPOST "$(API_URL)" -d '{"action": "validate_plan", "plan_uuid": "$(uuid)"}'
 
 dev-ryhti-finalize:
 	@echo "Making plan $(uuid) final..."
-	curl -XPOST "http://localhost:8083/2015-03-31/functions/function/invocations" -d '{"action": "finalize_plan", "plan_uuid": "$(uuid)"}'
+	curl -XPOST "$(API_URL)" -d '{"action": "finalize_plan", "plan_uuid": "$(uuid)"}'
 
 dev-ryhti-export:
 	@echo "Exporting plan $(uuid) to S3..."
-	curl -XPOST "http://localhost:8083/2015-03-31/functions/function/invocations" -d '{"action": "get_plan", "plan_uuid": "$(uuid)"}'
+	curl -XPOST "$(API_URL)" -d '{"action": "get_plan", "plan_uuid": "$(uuid)"}'
 
 dev-ryhti-import-wfs:
 	@echo "Importing WFS plans for municipality $(mun)..."
-	curl -XPOST "http://localhost:8083/2015-03-31/functions/function/invocations" -d '{"action": "import_wfs_plans", "data": {"municipality_code": "$(mun)"}}'
+	curl -XPOST "$(API_URL)" -d '{"action": "import_wfs_plans", "data": {"municipality_code": "$(mun)"}}'
 
 dev-ryhti-import-wfs-region:
 	@echo "Importing WFS plans for region $(region)..."
-	curl -XPOST "http://localhost:8083/2015-03-31/functions/function/invocations" -d '{"action": "import_wfs_plans", "data": {"region_code": "$(region)"}}'
+	curl -XPOST "$(API_URL)" -d '{"action": "import_wfs_plans", "data": {"region_code": "$(region)"}}'
 
 pytest-fail:
 	pytest --maxfail=1
@@ -68,8 +71,8 @@ up: dev-secrets
 	docker compose -f docker-compose.dev.yml up -d
 
 dev-debug-ryhti: dev-secrets
-	@echo "Starting ryhti_client with debugpy on port 5679..."
-	docker compose -f docker-compose.dev.yml -f docker-compose.debug.yml up -d --force-recreate ryhti_client
+	@echo "Starting the API with debugpy on port 5679..."
+	docker compose -f docker-compose.dev.yml -f docker-compose.debug.yml up -d --force-recreate api
 
 stop:
 	docker compose -f docker-compose.dev.yml stop
@@ -99,7 +102,7 @@ pip-compile:
 	pip-compile services/db_manager/requirements.in
 	pip-compile services/koodistot_loader/requirements.in
 	pip-compile services/mml_loader/requirements.in
-	pip-compile lambdas/ryhti_client/requirements.in
+	pip-compile services/ryhti_client/requirements.in
 
 pip-upgrade:
 	pip-compile --upgrade requirements.in
@@ -107,4 +110,4 @@ pip-upgrade:
 	pip-compile --upgrade services/db_manager/requirements.in
 	pip-compile --upgrade services/koodistot_loader/requirements.in
 	pip-compile --upgrade services/mml_loader/requirements.in
-	pip-compile --upgrade lambdas/ryhti_client/requirements.in
+	pip-compile --upgrade services/ryhti_client/requirements.in

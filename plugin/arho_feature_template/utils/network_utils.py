@@ -1,21 +1,12 @@
 from __future__ import annotations
 
 import logging
-import re
 from http import HTTPStatus
 
 from qgis.PyQt.QtCore import QUrl
 from qgis.PyQt.QtNetwork import QNetworkReply, QNetworkRequest
 
 logger = logging.getLogger(__name__)
-
-
-def is_api_gateway_url(url: str) -> bool:
-    """Determines if the lambda request is going through the API Gateway."""
-    match = re.match(r"^https://.*execute-api.*amazonaws\.com.*$", url)
-    is_api_gateway = bool(match)
-    logger.debug("Lambda URL classified as api_gateway=%s", is_api_gateway)
-    return is_api_gateway
 
 
 def prepare_presigned_request(url: str) -> QNetworkRequest:
