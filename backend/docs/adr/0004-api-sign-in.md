@@ -57,6 +57,37 @@ private address, and a Let's Encrypt certificate obtained with the DNS-01 challe
 trusts it without a custom CA. The DNS provider must support DNS-01 through an API; task 02
 (#655) picks it.
 
+## The connection to the cluster
+
+The API passes each user's login on to the tenant's cluster, so that connection is
+encrypted too, but it does not check the cluster's certificate against a CA. It connects
+with:
+
+- `sslmode=require`, the registry's default ([0003](0003-tenant-registry.md));
+- `channel_binding=require`, which ties the SCRAM login to the TLS connection in use;
+- `require_auth=scram-sha-256`, so that a password never goes out in plain text or as an
+  `md5` hash.
+
+The management commands connect the same way. In a `local` registry with `sslmode=disable`
+there is no TLS to bind to, so only `require_auth` applies.
+
+`verify-full` was the first choice and was dropped. The API and the clusters share
+UpCloud's private network, and no cluster has a public address. Someone who could pose as a
+cluster there would already control one of our machines on that network, or UpCloud itself,
+and a CA check stops neither. `verify-full` would cost a CA file to deploy and watch, and a
+complete outage of every tenant, the API and the management commands at once whenever
+UpCloud rotates its CA before the new one is deployed. It also needs the name the API
+connects to in the cluster's certificate, which a private address may not be. It would not
+catch the likely mistake either: a registry entry that points at another tenant's cluster,
+whose certificate is just as valid.
+
+Channel binding covers what is left. Someone who poses as the cluster cannot relay the
+user's login to the real cluster, and cannot finish the login, because they do not know the
+cluster's stored SCRAM keys, so they never see a working session. They do see one login
+attempt, and could try to guess a weak password from it offline. The registry still accepts
+`verify-full` for a tenant whose cluster is reached over another network, which would then
+need a CA of its own.
+
 ## The plugin
 
 - The plugin settings hold the API address and the `tenant_id`, which are not secret.

@@ -25,9 +25,9 @@ One entry per tenant:
   one. Today each tenant has one secret shared by its users; per-user secrets would fit the
   same list.
 - The cluster: plan size and `termination_protection` (default `true`), read by Terraform.
-- The database: address, port, database name and TLS mode (`verify-full` against the
-  provider's CA). The address is filled in after Terraform has created the cluster, so it is
-  optional until then.
+- The database: address, port, database name and `sslmode`, by default `require`
+  ([0004](0004-api-sign-in.md), "The connection to the cluster"). The address is filled in
+  after Terraform has created the cluster, so it is optional until then.
 - `xroad`, optional: the full X-Road client id (instance, member class, member code and
   subsystem code, for example `FI-TEST/GOV/0123456-7/arho`), the SYKE `clientId` and
   `secret`, and the X-Road TLS client certificate and key if the security server requires
@@ -38,6 +38,11 @@ A tenant without `xroad` uses only the database. The actions that need Ryhti (va
 finalize, get permanent identifier) answer `409` with "X-Road is not configured for this
 tenant" before doing any work; the local actions (get plan, import, copy, WFS import, jobs)
 work as usual. Such a tenant needs none of the DVV and SYKE steps of task 01.
+
+A registry for development and tests has `local: true` at the top. Only such a registry
+may set a tenant's `sslmode` to `disable`, because the database containers there have no
+TLS. The model refuses `disable` anywhere else, so `check`, `render` and the API at startup
+refuse it too.
 
 The list of fields is not final. A new field goes into the code first, as an optional field
 with a default, and then into the registry. A `schema_version` at the top of the file makes a
