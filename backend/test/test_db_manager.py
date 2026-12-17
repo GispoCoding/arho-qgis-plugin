@@ -90,7 +90,6 @@ def at_revision(monkeypatch: pytest.MonkeyPatch, revision: str | None) -> None:
     ("current", "version", "direction", "to"),
     [
         ("middle", None, "upgrade", "head"),
-        ("newest", None, "upgrade", "head"),
         (None, None, "upgrade", "head"),
         ("middle", "newest", "upgrade", "newest"),
         (None, "middle", "upgrade", "middle"),
@@ -98,6 +97,7 @@ def at_revision(monkeypatch: pytest.MonkeyPatch, revision: str | None) -> None:
         ("middle", "base", "downgrade", "base"),
         ("middle", "+1", "upgrade", "+1"),
         ("middle", "-1", "downgrade", "-1"),
+        (None, "-1", "downgrade", "-1"),
     ],
 )
 def test_migrate_db_picks_the_direction_from_the_revisions(  # noqa: PLR0913
@@ -121,12 +121,23 @@ def test_migrate_db_picks_the_direction_from_the_revisions(  # noqa: PLR0913
     getattr(alembic_command, other).assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("current", "version"), [("middle", "middle"), ("newest", "head"), ("newest", None)]
+)
 def test_migrate_db_to_the_current_revision_does_nothing(
-    monkeypatch: pytest.MonkeyPatch, alembic_command: Mock, revisions: dict[str, str]
+    monkeypatch: pytest.MonkeyPatch,
+    alembic_command: Mock,
+    revisions: dict[str, str],
+    caplog: pytest.LogCaptureFixture,
+    current: str,
+    version: str | None,
 ) -> None:
-    at_revision(monkeypatch, revisions["middle"])
+    at_revision(monkeypatch, revisions[current])
 
-    db_manager.migrate_db(revisions["middle"])
+    with caplog.at_level(logging.INFO):
+        db_manager.migrate_db(revisions.get(version, version) if version else None)
+
+    assert f"already at {revisions[current]}" in caplog.text
 
     alembic_command.upgrade.assert_not_called()
     alembic_command.downgrade.assert_not_called()
