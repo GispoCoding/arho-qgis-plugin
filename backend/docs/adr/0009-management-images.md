@@ -157,7 +157,7 @@ secrets are:
 | `db-admin.yaml` | The DBA login per tenant | Management (10001) |
 | `db-su.yaml` | The SU login per tenant; never on the server | `db_manager setup_db` |
 | `mml-apikey` | The MML API key | mml_loader (10001) |
-| `api-db.yaml` | The API's database login per tenant, until #709 | API (10002) |
+| `api-db.yaml` | The API's database login per tenant, until #766 | API (10002) |
 | `syke-apikey` | The key of SYKE's public Ryhti API | API (10002) |
 | `object-storage.yaml` | The Object Storage access key and secret key (#706) | API (10002) |
 
@@ -171,8 +171,11 @@ with the login that comes with each request ([0004](0004-api-sign-in.md),
 Until then, from #703, it reads one temporary login from `api-db.yaml`, in the format of
 `db-admin.yaml`, for the tenant `TENANT_ID`; it never mounts `db-admin.yaml`. In
 development and tests the file holds the DBA login, as the Lambda's environment does now:
-the QGIS roles cannot write the `jobs` schema. #709 removes the file, its reader and the
-connection the API opens at startup.
+the QGIS roles cannot write the `jobs` schema until #756. #709 keeps the file as a fallback
+for development only: a call without the sign-in headers runs with this login, when a
+setting that `docker-compose.dev.yml` sets turns the fallback on. #766 removes the file,
+its reader, the connection the API opens at startup and the fallback, in the same pull
+request as #714, when the plugin starts to send the headers.
 
 Our code reads secrets in one way: the shared module `services/secrets_helper.py` reads a
 named file from a directory, `/run/secrets` by default, with one function per secret, such
@@ -213,7 +216,7 @@ only difference between development, the tests and the server:
   `POSTGRES_PASSWORD_FILE`. That container stands in for the cluster, whose SU UpCloud sets
   on the server, where `db-su.yaml` repeats it as well. The `setup_db` test fails at once if
   the two differ;
-- from #703 until #709, `api-db.yaml`, the DBA login again, for the API;
+- from #703 until #766, `api-db.yaml`, the DBA login again, for the API;
 - `mml-apikey` from `MML_APIKEY`, and every other key in the same way;
 - from #711 on, `tenants.yaml`: a registry with the development tenant, rendered by
   `python -m services.tenants render`, the code that renders the server's registry. So
@@ -325,8 +328,8 @@ The secrets have their own tests (#707):
   onboarding in [0003](0003-tenant-registry.md).
 - #706: the Object Storage endpoint and bucket in `config.env`, its keys in
   `object-storage.yaml` for the API.
-- #709: the API connects with each request's login and loses `api-db.yaml`, its reader and
-  its startup connection; its tests pass a login with each call; the registry model in
+- #709: the API connects with each request's login; it keeps `api-db.yaml` only for the
+  development fallback; its tests pass a login with each call; the registry model in
   `services/tenants/`, with `python -m services.tenants check`
   and `render` run in the db_manager image; the text of [0003](0003-tenant-registry.md) ("Code"). Before #711.
 - #711: the tenant argument; every tenant with an address, enabled or not; the checks before
@@ -335,7 +338,7 @@ The secrets have their own tests (#707):
   the text of [0005](0005-database-credentials-per-tenant.md) ("Management containers").
 - #703: ryhti_client as a web service instead of the API Gateway event handler, with the
   same actions and responses and a health endpoint: the new server code. Its image runs as
-  UID 10002, without `db-admin`, and reads `syke-apikey` and, until #709, its temporary
+  UID 10002, without `db-admin`, and reads `syke-apikey` and, until #766, its temporary
   login from `api-db.yaml`; `backend/lambdas/` leaves mypy.
 - #708: ryhti_client in development and tests, once #703 replaces its Lambda container;
   the Lambda's environment variables go with it. `get_user_credentials` and `get_secret`
@@ -344,6 +347,8 @@ The secrets have their own tests (#707):
   and modes and runs `make check-secrets`.
 - #748: `make check-secrets` in the server's `Makefile`; the deploy agent runs it before it
   migrates; the step goes into [0007](0007-deploy-process.md) with it.
+- #766: the API loses `api-db.yaml`, its reader, its startup connection and the
+  development fallback, in the same pull request as #714.
 - #738: `backend/lambdas/` and `backend/infra/` are deleted when AWS is retired.
 
 ## Consequences

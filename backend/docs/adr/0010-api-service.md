@@ -126,9 +126,14 @@ with the `job_id`. `get_job` then finds the job `done`. The plugin's submit-then
 works unchanged, but the submit returns only after the work is done.
 
 #704 replaces the inline run with the process pool of [0006](0006-jobs-in-the-api-container.md).
-#704 comes before #709, because its grants and row-level security on `jobs.job` are what
-let a QGIS login write its jobs once #709 removes `api-db.yaml`. So the server never
-runs jobs inline.
+The pool does not depend on the sign-in, so #704 and #709 can come in either order.
+
+A job needs a login that may write `jobs.job`. Until #756 only the `api-db.yaml` login
+may, so after #709 a signed-in call can run an action directly but cannot submit a job;
+calls without the headers still take the development fallback. #756 gives the QGIS roles
+the grants and row-level security of [0006](0006-jobs-in-the-api-container.md). It comes
+before #714 and #766, the pull request in which the plugin signs in and `api-db.yaml`
+goes.
 
 ## Logging
 
@@ -154,7 +159,7 @@ As the management images ([0009](0009-management-images.md), "The image"):
 `python:3.13-slim-trixie` by digest, `/app` with the repository's layout, no Lambda runtime.
 The API runs as UID and GID 10002, with `cap_drop: [ALL]`,
 `security_opt: [no-new-privileges:true]` and `read_only: true`. It mounts `tenants.yaml`
-(from #709), `api-db.yaml` (until #709), `syke-apikey` and `object-storage.yaml` (from
+(from #709), `api-db.yaml` (until #766), `syke-apikey` and `object-storage.yaml` (from
 #706), and never `db-admin.yaml`.
 
 The health check is a Compose healthcheck, not a `HEALTHCHECK` in the Dockerfile, so the
