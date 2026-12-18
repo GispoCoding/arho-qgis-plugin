@@ -65,6 +65,7 @@ services:
       - ./services/db_manager:/app/services/db_manager:ro
       - ./database:/app/database:ro
       - ./services/secrets_helper.py:/app/services/secrets_helper.py:ro
+      - ./services/tenants_helper.py:/app/services/tenants_helper.py:ro
       - ./migrations:/app/migrations:ro
 
   koodistot_loader:

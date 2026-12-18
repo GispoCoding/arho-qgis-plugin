@@ -95,9 +95,9 @@ whose certificate is just as valid.
 Channel binding covers what is left. Someone who poses as the cluster cannot relay the
 user's login to the real cluster, and cannot finish the login, because they do not know the
 cluster's stored SCRAM keys, so they never see a working session. They do see one login
-attempt, and could try to guess a weak password from it offline. The registry still accepts
-`verify-full` for a tenant whose cluster is reached over another network, which would then
-need a CA of its own.
+attempt, and could try to guess a weak password from it offline. A tenant whose cluster is
+reached over another network would need `verify-full` with a CA of its own; the registry
+gets those fields then, and accepts only `require` and, locally, `disable` until then.
 
 ## The plugin
 

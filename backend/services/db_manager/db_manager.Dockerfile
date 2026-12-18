@@ -13,8 +13,9 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.
 COPY database database
 
 # The services package keeps the repository's layout, so that the imports are the same
-# in the image and on the host: the service, and the secrets helper (ADR 0009)
-COPY services/__init__.py services/secrets_helper.py services/
+# in the image and on the host: the service, the secrets helper, and the tenants helper,
+# whose commands run in this image (ADR 0009)
+COPY services/__init__.py services/secrets_helper.py services/tenants_helper.py services/
 
 # Alembic configuration and migrations
 COPY alembic.ini ./

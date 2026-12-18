@@ -18,13 +18,14 @@ class ConnectionParameters(TypedDict):
 class UserCredentials(BaseModel):
     """A database user and its password.
 
-    Unknown fields are errors, as in the secret files (ADR 0009).
+    Unknown fields are errors, as in the secret files (ADR 0009). The password stays out
+    of repr and str, so that a log line or a traceback never shows it (ADR 0004).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     user: str = Field(min_length=1)
-    password: str = Field(min_length=1)
+    password: str = Field(min_length=1, repr=False)
 
 
 class DbUser(Enum):

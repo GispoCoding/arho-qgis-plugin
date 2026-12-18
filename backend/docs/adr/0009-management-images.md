@@ -97,8 +97,9 @@ in three points; their text is updated with the pull requests that implement the
   registry copies in, as all images copy `database/`. It does not belong to the API or to
   `database/`. It reads its files through `secrets_helper`, which never imports it. Its
   commands are `python -m services.tenants_helper check` and `render`, run in the
-  db_manager image. `check` also checks that `db-admin` and `db-su` list exactly the registry's
-  tenants, and, given `tofu output -json`, that the registry's addresses match the clusters.
+  db_manager image. `check` also checks that `db-admin` and `db-su` list exactly the
+  registry's tenants. Comparing the addresses with `tofu output` comes with the OpenTofu that
+  creates the clusters (#716).
 
 Every command that works on tenant databases first loads and checks the registry and its
 credential file, with the same code as `services.tenants_helper check`. If any check fails, it touches no
@@ -120,7 +121,7 @@ neither a new image nor a db_manager command is needed for them:
 | Command | Where it runs | Runs as | Mounts | Network |
 |---|---|---|---|---|
 | `python -m services.secrets_helper check` | server: deploy agent, Ansible | root, no capabilities | the secrets' source directory, read-only | none |
-| `python -m services.tenants_helper check`, `render` | an operator's machine | the operator | the decrypted registry, `db-admin`, `db-su`, `tofu output -json` | none |
+| `python -m services.tenants_helper check`, `render` | an operator's machine | the operator | the decrypted registry, `db-admin`, `db-su` | none |
 
 db_manager's own command line keeps only the database commands. If the image's name becomes
 misleading, it can be renamed; nothing else depends on it.

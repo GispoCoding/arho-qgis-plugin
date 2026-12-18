@@ -32,6 +32,12 @@ creates containers, as the `dev-*` targets do. They are in the `management` prof
   `read_mml_apikey`, and for the API `read_api_db_credentials` and `read_syke_apikey`), and `python -m services.secrets_helper check` checks the owners and
   modes of the server's secret files. Until the registry (#711), `TENANT_ID` picks the
   entry in the credential files.
+- `services/tenants_helper.py`: a shared module, not a service, for the tenant registry
+  (ADR 0003): its model in two forms (source, with plain tenant secrets; rendered, with
+  `sha256:` hashes, the only form the API accepts), `read_tenant_registry`,
+  `connection_parameters` (`sslmode`, channel binding and SCRAM, ADR 0004), and
+  `python -m services.tenants_helper check` and `render`, run in the db_manager image. It
+  reads files through `secrets_helper`, which never imports it.
 
 `lambdas/` keeps the Lambda copies for reference only: do not change, build or test them,
 and mypy skips them. AWS work happens on the `aws` branch.

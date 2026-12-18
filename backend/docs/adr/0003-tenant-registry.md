@@ -6,7 +6,7 @@ Decided 2026-11-20. Issue #689. Related: [0004](0004-api-sign-in.md),
 
 The shared platform serves many customers (tenants) from one API container, and each tenant
 has its own PostgreSQL cluster ([transition plan](../transition-plan.md) decisions 4 and 5). The tenant registry is the single
-source of truth for which tenants exist: Terraform creates a cluster for each, and the API
+source of truth for which tenants exist: OpenTofu creates a cluster for each, and the API
 reads it to know where each tenant's database is and which X-Road identity to use. It holds no
 database credentials: the user sends their own database login with every call
 ([0004](0004-api-sign-in.md)), and the credentials for migrations and setup are in a separate
@@ -23,14 +23,16 @@ One entry per tenant:
 - `tenant_secrets`: a list of tenant secrets ([0004](0004-api-sign-in.md)). A list, so that a
   secret can be rotated without downtime: add the new one, let users switch, remove the old
   one. Today each tenant has one secret shared by its users; per-user secrets would fit the
-  same list.
-- The cluster: plan size and `termination_protection` (default `true`), read by Terraform.
+  same list. A secret has at least 32 characters, so a password typed by hand is refused.
+- The cluster: plan size and `termination_protection` (default `true`), read by OpenTofu.
+  A local registry has none.
 - The database: address, port, database name and `sslmode`, by default `require`
   ([0004](0004-api-sign-in.md), "The connection to the cluster"). The address is filled in
-  after Terraform has created the cluster, so it is optional until then.
-- `xroad`, optional: the full X-Road client id (instance, member class, member code and
-  subsystem code, for example `FI-TEST/GOV/0123456-7/arho`), the SYKE `clientId` and
-  `secret`, and the X-Road TLS client certificate and key if the security server requires
+  after OpenTofu has created the cluster, so it is optional until then.
+- `xroad`, optional: the X-Road client id as four fields, each checked on its own: the
+  instance (`FI` or `FI-TEST`), the member class (`GOV`, `MUN`, `ORG` or `COM`), the member
+  code (a business id) and the subsystem code; together, for example,
+  `FI-TEST/MUN/0123456-7/arho`. Then the SYKE `clientId` and `secret`, and the X-Road TLS client certificate and key if the security server requires
   client TLS per subsystem (task 12, #665, settles that). The block is complete or missing; a
   block with only some of its fields is an error.
 
@@ -70,9 +72,11 @@ mounted by mistake therefore stops the API at startup, and the API never holds a
 tenant secret. The module has two commands, run in the db_manager image as
 `python -m services.tenants_helper …`, not as a new tool:
 
-- `check` validates the decrypted file. Given `tofu output -json`, it also reports any tenant
-  whose address differs from the cluster Terraform knows, which catches copy mistakes and
-  recreated clusters.
+- `check` validates the decrypted file and checks that `db-admin` and `db-su` list exactly
+  its tenants. Once OpenTofu creates the clusters, it also reports, given
+  `tofu output -json`, any tenant whose address differs from the cluster OpenTofu knows,
+  which catches copy mistakes and recreated clusters. That comparison comes with the
+  OpenTofu code, when the shape of its output is known.
 - `render` does the same and writes the copy for the server: each tenant secret replaced by
   its SHA-256 hash, so the server never holds a working tenant secret. A plain SHA-256 is
   enough because the secrets are random 256-bit tokens, not passwords. It refuses an enabled
@@ -99,19 +103,18 @@ the old one finishes its jobs ([0006](0006-jobs-in-the-api-container.md),
 No endpoint ever returns registry contents. The registry is used on the server only, after
 the caller has passed both checks of [0004](0004-api-sign-in.md).
 
-## Terraform
+## OpenTofu
 
 A Make target in `backend/new_infra/Makefile` extracts the tenant ids and the cluster fields
-from the decrypted registry and passes them to Terraform as `TF_VAR_tenants`, next to the
-existing variable file. Terraform
-creates one managed PostgreSQL cluster per tenant with `for_each`. No other field, and no
-secret, reaches Terraform or its state.
+from the decrypted registry and passes them to OpenTofu as `TF_VAR_tenants`, next to the
+existing variable file. OpenTofu creates one managed PostgreSQL cluster per tenant with
+`for_each`. No other field, and no secret, reaches OpenTofu or its state.
 
-Removing an entry, or misspelling an id, would make Terraform destroy that tenant's cluster
+Removing an entry, or misspelling an id, would make OpenTofu destroy that tenant's cluster
 and its data. Two guards stop that:
 
 - Each cluster has UpCloud's termination protection, which refuses to delete or power off the
-  cluster, set from the tenant's `termination_protection`. Terraform's `prevent_destroy`
+  cluster, set from the tenant's `termination_protection`. OpenTofu's `prevent_destroy`
   cannot do this, because it applies to every instance of a `for_each` resource at once.
   Task 03 (#656) tests that a protected cluster cannot be destroyed.
 - The Make target refuses to apply a plan that destroys any cluster, unless a flag is given.
@@ -170,10 +173,10 @@ with it, and the steps repeated from step 3.
 
 ## Consequences
 
-- Adding a tenant needs a Terraform apply and an Ansible run. With tens of tenants this is
+- Adding a tenant needs a OpenTofu apply and an Ansible run. With tens of tenants this is
   acceptable; a platform database or OpenBao can replace the file later without changing what
   the API reads.
-- The address exists in two places, the registry and the Terraform state. The check against
+- The address exists in two places, the registry and the OpenTofu state. The check against
   `tofu output` at each Ansible run keeps them in step.
 - The registry and the SYKE secrets sit on the platform server, so a compromise of that server
   exposes every tenant's X-Road and SYKE credentials. Only the tenant secrets are protected by
