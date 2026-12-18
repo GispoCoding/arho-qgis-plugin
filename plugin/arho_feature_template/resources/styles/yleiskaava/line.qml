@@ -12,7 +12,7 @@
       <rule key="{6a34abbc-f383-4161-a5af-abe469946ddc}" symbol="7" label="Seututie" filter="map_akeys(&quot;type_regulations&quot;) = array('seututie')"/>
       <rule key="{792a7b80-beaf-4c1d-a197-5203a90c62c1}" symbol="8" label="Pääkatu" filter="map_akeys(&quot;type_regulations&quot;) = array('paakatu')"/>
       <rule key="{7b22538e-f2b4-4311-ba19-8bcb222a154a}" symbol="9" label="Yhdystie" filter="map_akeys(&quot;type_regulations&quot;) = array('yhdystie')"/>
-      <rule key="{a98bce27-0290-4dfb-858f-073cc2c872c4}" symbol="10" label="Rautatie" filter="array_sort(map_akeys(&quot;type_regulations&quot;)) = array('raideliikenteenAlue')&#xd;&#xa;AND array_length(map_akeys(map_get(&quot;type_regulations&quot;, 'raideliikenteenAlue'))) = 0"/>
+      <rule key="{a98bce27-0290-4dfb-858f-073cc2c872c4}" symbol="10" label="Rautatie" filter="array_sort(map_akeys(&quot;type_regulations&quot;)) = array('raideliikenteenAlue')&#xd;&#xa;AND (array_length(map_akeys(map_get(&quot;type_regulations&quot;, 'raideliikenteenAlue'))) = 0&#xd;&#xa;OR map_akeys(map_get(&quot;type_regulations&quot;, 'raideliikenteenAlue')) = array('olemassaOleva'))"/>
       <rule key="{8f4efa89-4f16-4b9e-959c-3c678ce4eb9a}" symbol="11" label="Päärata" filter="map_akeys(&quot;type_regulations&quot;) = array('paarata')"/>
       <rule key="{e036841f-7968-4755-bbaf-2eccc1895778}" symbol="12" label="Yhdysrata" filter="map_akeys(&quot;type_regulations&quot;) = array('yhdysrata')"/>
       <rule key="{b78e78f6-b84a-46df-98e1-95f765d962b0}" symbol="13" label="Sivurata" filter="map_akeys(&quot;type_regulations&quot;) = array('sivurata')"/>
