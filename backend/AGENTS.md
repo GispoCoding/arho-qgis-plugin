@@ -127,7 +127,12 @@ A table or column change is also a change to the plugin contract: see `../AGENTS
 - `pytest` starts its own containers with pytest-docker. When they get stuck, remove the
   dangling `pytest*` containers and networks (README, "Tests").
 - Env comes from `.env.test`, then `.env`. Shell values win, so two suites can run at once
-  when one sets `DB_INSTANCE_PORT` and the other `*_PORT` values to free ports.
+  when one sets `DB_INSTANCE_PORT`, `DB_OTHER_PORT` and the other `*_PORT` values to free
+  ports.
+- Two local tenants, `TENANT_ID` on `db` and `other` on `db_other`, each on its own
+  container (#709). The session sets up and migrates both and adds the QGIS test user
+  `qgis_user` (not DBA) to each. `tenant_registry` is the local registry with the host's
+  addresses and the plain secrets; `sign_in_headers` makes a call's sign-in headers.
 - The session first writes the secret files from the environment into `SECRETS_DIR`
   (`dev_secrets.py`); the fixtures read the credentials from them, as the services do.
   The owner test of the secret files needs Linux and passwordless sudo, so it runs only

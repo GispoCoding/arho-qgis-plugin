@@ -2,6 +2,7 @@ name: arho
 
 volumes:
   postgis-data:
+  postgis-data-other:
 
 # The services read their secrets as files in /run/secrets (ADR 0009, "Secrets").
 # make dev-secrets writes SECRETS_DIR from .env; on the server Ansible writes it.
@@ -20,6 +21,8 @@ secrets:
     file: ${SECRETS_DIR:-./secrets}/api-db.yaml
   syke-apikey:
     file: ${SECRETS_DIR:-./secrets}/syke-apikey
+  tenants.yaml:
+    file: ${SECRETS_DIR:-./secrets}/tenants.yaml
 
 services:
   db:
@@ -44,6 +47,29 @@ services:
       test: psql -h localhost -U $SU_USER -d $DB_MAINTENANCE_NAME -c 'SELECT ST_Buffer( ST_SetSRID(ST_Point(0.0, 0.0)::GEOMETRY, 4326), 1) AS geom;'
       interval: 5s
       # New db connection takes some 300ms for some reason:
+      timeout: 1s
+      retries: 30
+
+  # The second local tenant's cluster (#709). Roles are cluster-wide and the
+  # migrations create them without IF NOT EXISTS, so a second tenant needs a second
+  # server, not a second database in db (ADR 0009, "Development and tests").
+  db_other:
+    image: postgis/postgis:17-master
+    ports:
+      # The default is also in LOCAL_TENANTS of dev_secrets.py.
+      - ${DB_OTHER_PORT:-5435}:5432
+    environment:
+      - POSTGRES_DB=${DB_MAINTENANCE_NAME}
+      - POSTGRES_USER_FILE=/run/secrets/postgres-user
+      - POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password
+    secrets:
+      - postgres-user
+      - postgres-password
+    volumes:
+      - postgis-data-other:/var/lib/postgresql/data
+    healthcheck:
+      test: psql -h localhost -U $SU_USER -d $DB_MAINTENANCE_NAME -c 'SELECT ST_Buffer( ST_SetSRID(ST_Point(0.0, 0.0)::GEOMETRY, 4326), 1) AS geom;'
+      interval: 5s
       timeout: 1s
       retries: 30
 
@@ -119,6 +145,8 @@ services:
     secrets:
       - api-db.yaml
       - syke-apikey
+      # The rendered local registry with its two tenants (#709).
+      - tenants.yaml
     # The image's user, stated here so that check_secrets can check the owners.
     user: "10002:10002"
     cap_drop:
@@ -139,6 +167,7 @@ services:
       start_period: 10s
     depends_on:
       - db
+      - db_other
       - mock_xroad
       - s3
     volumes:
