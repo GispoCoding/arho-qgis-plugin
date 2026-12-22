@@ -133,6 +133,18 @@ def read_mml_apikey(directory: Path | None = None) -> str:
     return read_secret("mml-apikey", directory)
 
 
+def read_api_db_credentials(
+    tenant: str | None = None, directory: Path | None = None
+) -> UserCredentials:
+    """The API's temporary login, from api-db.yaml, until #709 connects as the user."""
+    return read_credentials("api-db.yaml", tenant, directory)
+
+
+def read_syke_apikey(directory: Path | None = None) -> str:
+    """The key of SYKE's public Ryhti API, from syke-apikey."""
+    return read_secret("syke-apikey", directory)
+
+
 def secret_mounts(
     config: dict[str, Any], services: Sequence[str] | None = None
 ) -> tuple[dict[Path, dict[int, list[str]]], list[str]]:

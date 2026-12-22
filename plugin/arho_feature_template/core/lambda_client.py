@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import enum
 import gzip
 import json
@@ -14,7 +13,6 @@ from qgis.PyQt.QtCore import QByteArray, QObject, QTimer, QUrl, pyqtSignal
 from qgis.PyQt.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkReply, QNetworkRequest
 
 from arho_feature_template.core.settings_manager import SettingsManager
-from arho_feature_template.utils.network_utils import is_api_gateway_url
 
 logger = logging.getLogger(__name__)
 
@@ -202,14 +200,7 @@ class LambdaClient(QObject):
         if job_id is not None:
             request.setAttribute(LambdaClient.JobAttribute, job_id)
             request.setTransferTimeout(POLL_TIMEOUT_MS)
-        if is_api_gateway_url(lambda_url):
-            request.setRawHeader(b"Accept-Encoding", b"gzip")
-            logger.debug("Request marked as API Gateway call, using Accept-Encoding header")
-        else:
-            # When calling the lambda directly in development environment,
-            # we need to set the Accept-Encoding header in the payload
-            payload["headers"] = {"Accept-Encoding": "gzip"}
-            logger.debug("Request marked as direct lambda call, using payload headers")
+        request.setRawHeader(b"Accept-Encoding", b"gzip")
 
         payload_bytes = QByteArray(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
         self.network_manager.post(request, payload_bytes)
@@ -269,7 +260,7 @@ class LambdaClient(QObject):
         return status is not None and HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES
 
     def _decode_reply(self, response: QNetworkReply) -> _Answer:
-        """Decodes a lambda reply, through API Gateway or by direct invocation, into one `_Answer`.
+        """Decodes a reply of the API or of AWS API Gateway into one `_Answer`.
 
         Raises `ValueError` (bad JSON or text), `KeyError` or `OSError` (bad gzip) when the
         body of a successful reply cannot be decoded.
@@ -282,25 +273,11 @@ class LambdaClient(QObject):
             return _Answer(status, self._read_error_body(response), ok=False, error=response.errorString())
 
         response_bytes = response.readAll().data()
-        if is_api_gateway_url(response.request().url().toString()):
-            is_compressed = bytes(response.rawHeader(b"Content-Encoding")).decode("utf-8") == "gzip"
-            logger.debug("API Gateway response compressed=%s", is_compressed)
-            if is_compressed:
-                response_bytes = gzip.decompress(response_bytes)
-            return _Answer(status, json.loads(response_bytes.decode("utf-8")), ok=True)
-
-        # In developement environment lambda is called directly without API Gateway
-        # and has a different response format
-        response_data = json.loads(response_bytes.decode("utf-8"))
-        is_compressed = response_data.get("encoding") == "gzip+base64"
-        logger.debug("Direct lambda response compressed=%s", is_compressed)
+        is_compressed = bytes(response.rawHeader(b"Content-Encoding")).decode("utf-8") == "gzip"
+        logger.debug("Response compressed=%s", is_compressed)
         if is_compressed:
-            compressed_data = base64.b64decode(response_data["body"])
-            response_data["body"] = json.loads(gzip.decompress(compressed_data).decode("utf-8"))
-        status = int(response_data.get("statusCode", 0))
-        body = response_data.get("body")
-        error = str(response_data.get("errorMessage")) if body is None else ""
-        return _Answer(status, body, ok=self._is_success(status), error=error)
+            response_bytes = gzip.decompress(response_bytes)
+        return _Answer(status, json.loads(response_bytes.decode("utf-8")), ok=True)
 
     def _handle_response(self, response: QNetworkReply):
         action = response.request().attribute(LambdaClient.ActionAttribute)
@@ -406,7 +383,7 @@ class LambdaClient(QObject):
     @staticmethod
     def _poll_error_is_temporary(status: int | None) -> bool:
         """True when a failed poll is worth repeating: other client errors (4xx) fail again."""
-        # No status: a network error, or a crashed lambda in a direct call
+        # No status: a network error
         if not status:
             return True
         return status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR

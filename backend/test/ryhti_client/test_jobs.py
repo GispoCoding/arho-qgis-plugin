@@ -1,35 +1,28 @@
 """Tests for job mode, run inside the test process.
 
-The local Lambda emulator cannot run an Event invocation, so the starter that
-JOB_RUNNER=lambda uses, and the handler with that starter, are tested here with
-a fake Lambda client. The rest of job mode is tested through the lambda
-endpoint in test/test_services.py.
+The job store, and the request handler where a test must change what the store
+does, are tested here. The rest of job mode is tested through the API in
+test/test_services.py.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import logging
 import re
-import sys
-from dataclasses import dataclass
 from datetime import timedelta
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from botocore.exceptions import ClientError
 from sqlalchemy import func, update
 
 from database.enums import JobStatus
 from database.models import Job
-from ryhti_client.jobs import (
+from services.ryhti_client.ryhti_client.jobs import (
     JOB_FAILED_ERROR,
     JobNotStartedError,
     JobState,
     JobStore,
-    lambda_job_starter,
 )
 
 if TYPE_CHECKING:
@@ -37,9 +30,6 @@ if TYPE_CHECKING:
     from types import ModuleType
 
     from sqlalchemy.orm import Session
-
-# The qualified ARN the current invocation was called with, here the live alias.
-FUNCTION_ARN = "arn:aws:lambda:eu-north-1:123456789012:function:arho-ryhti_client:live"
 
 # The job time limit, the same as Terraform sets in AWS.
 TIME_LIMIT = timedelta(seconds=900)
@@ -51,33 +41,6 @@ RESPONSE = {
     "statusCode": 404,
     "body": {"title": "Plan not found.", "details": None, "ryhti_response": None},
 }
-
-
-class FakeLambdaClient:
-    """Records the invocations instead of sending them to AWS."""
-
-    def __init__(self, error: Exception | None = None) -> None:
-        self.invocations: list[dict[str, Any]] = []
-        # Raised by every invocation, as boto3 raises a refused invocation.
-        self.error = error
-
-    def invoke(
-        self,
-        *,
-        FunctionName: str,  # noqa: N803  # the boto3 argument names
-        InvocationType: str,  # noqa: N803
-        Payload: str,  # noqa: N803
-    ) -> dict[str, Any]:
-        self.invocations.append(
-            {
-                "FunctionName": FunctionName,
-                "InvocationType": InvocationType,
-                "Payload": json.loads(Payload),
-            }
-        )
-        if self.error is not None:
-            raise self.error
-        return {"StatusCode": 202}
 
 
 @pytest.fixture
@@ -105,41 +68,6 @@ def make_older(session: Session, job_id: str, age: timedelta) -> None:
         update(Job).where(Job.id == job_id).values(created_at=func.now() - age)
     )
     session.commit()
-
-
-def test_lambda_starter_invokes_this_function_with_the_job_id(store: JobStore) -> None:
-    """The job starts in an Event invocation of the same function version."""
-    client = FakeLambdaClient()
-
-    job_id = store.submit(REQUEST, lambda_job_starter(store, client, FUNCTION_ARN))
-
-    assert client.invocations == [
-        {
-            "FunctionName": FUNCTION_ARN,
-            "InvocationType": "Event",
-            "Payload": {"job_id": job_id},
-        }
-    ]
-    job = store.get(job_id)
-    assert job is not None
-    assert job.status is JobStatus.QUEUED
-
-
-def test_failed_invocation_fails_the_job(store: JobStore) -> None:
-    """A job that cannot be started is failed, so that nobody polls it forever."""
-    refused = ClientError(
-        {"Error": {"Code": "AccessDeniedException", "Message": "Not allowed."}},
-        "Invoke",
-    )
-    client = FakeLambdaClient(error=refused)
-
-    with pytest.raises(JobNotStartedError) as raised:
-        store.submit(REQUEST, lambda_job_starter(store, client, FUNCTION_ARN))
-
-    job_id = raised.value.job_id
-    assert store.get(job_id) == JobState(
-        job_id=job_id, status=JobStatus.FAILED, result=None, error=JOB_FAILED_ERROR
-    )
 
 
 def test_job_that_is_not_queued_is_not_run(store: JobStore) -> None:
@@ -225,54 +153,25 @@ def test_job_run_logs_its_wait_and_run_time(
     assert 3000 <= int(line["wait_ms"]) < 60000
 
 
-LAMBDA_FUNCTION = (
-    Path(__file__).parents[2] / "lambdas" / "ryhti_client" / "lambda_function.py"
-)
+def handle(app: ModuleType, request: dict[str, Any]) -> dict[str, Any]:
+    """Run a request through the handler of the endpoint."""
+    return app.handle_request(json.dumps(request).encode())
 
 
-@dataclass(frozen=True)
-class FakeContext:
-    """The part of the Lambda context that the handler reads."""
+class RefusingStore:
+    """A job store that stores the job but cannot start it."""
 
-    invoked_function_arn: str = FUNCTION_ARN
-
-
-@pytest.fixture
-def lambda_function(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    """The ryhti_client handler module with the job settings of AWS.
-
-    The module reads its settings when it is imported, at the cold start of the
-    lambda, so each test imports it anew.
-    """
-    monkeypatch.setenv("JOB_RUNNER", "lambda")
-    monkeypatch.setenv("JOB_TIME_LIMIT_SECONDS", str(int(TIME_LIMIT.total_seconds())))
-    monkeypatch.setenv("RYHTI_FILES_BUCKET", "ryhti-files")
-    monkeypatch.setenv("SYKE_APIKEY", "test-apikey")
-    monkeypatch.setenv("AWS_REGION_NAME", "eu-north-1")
-    monkeypatch.delenv("READ_FROM_AWS", raising=False)
-    monkeypatch.delenv("DEBUGPY", raising=False)
-    spec = importlib.util.spec_from_file_location("lambda_function", LAMBDA_FUNCTION)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, "lambda_function", module)
-    spec.loader.exec_module(module)
-    return module
+    def submit(self, request: dict[str, Any], start: Callable[[str], None]) -> str:
+        raise JobNotStartedError("0b3c1e58-5d3e-4f4a-9b0e-6f7d2a1c9e11")
 
 
 def test_submit_answers_502_when_the_job_cannot_be_started(
-    lambda_function: ModuleType, monkeypatch: pytest.MonkeyPatch
+    app: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The caller is told at once, instead of polling a job that never runs."""
-    refused = ClientError(
-        {"Error": {"Code": "TooManyRequestsException", "Message": "Rate exceeded."}},
-        "Invoke",
-    )
-    monkeypatch.setattr(
-        lambda_function, "lambda_client", FakeLambdaClient(error=refused)
-    )
+    monkeypatch.setattr(app, "job_store", RefusingStore)
 
-    response = lambda_function.handler({**REQUEST, "run_as_job": True}, FakeContext())
+    response = handle(app, {**REQUEST, "run_as_job": True})
 
     assert response == {
         "statusCode": 502,
@@ -286,14 +185,14 @@ def test_submit_answers_502_when_the_job_cannot_be_started(
     }
 
 
-# The per-invocation line that the per-action duration query reads.
+# The per-request line that the per-action duration query reads.
 INVOCATION_TIMING_LINE = re.compile(
     r"arho_timing action=(?P<action>\S+) duration_ms=(?P<duration_ms>\d+)"
 )
 
 
 def logged_actions(caplog: pytest.LogCaptureFixture) -> list[str]:
-    """Return the action names of the per-invocation timing lines, in order."""
+    """Return the action names of the per-request timing lines, in order."""
     return [
         line["action"]
         for record in caplog.records
@@ -301,28 +200,21 @@ def logged_actions(caplog: pytest.LogCaptureFixture) -> list[str]:
     ]
 
 
-def test_submit_job_run_and_call_without_the_flag_log_separate_actions(
-    lambda_function: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+def test_submit_and_call_without_the_flag_log_separate_actions(
+    app: ModuleType, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The per-action duration query shows submits, job runs and calls without
-    the job flag as separate rows.
+    """The per-action duration query shows submits and calls without the job flag
+    as separate rows. The job's own run has its job timing line (see above).
     """
-    client = FakeLambdaClient()
-    monkeypatch.setattr(lambda_function, "lambda_client", client)
-
     with caplog.at_level(logging.INFO):
-        lambda_function.handler({**REQUEST, "run_as_job": True}, FakeContext())
-        worker_event = client.invocations[0]["Payload"]
-        lambda_function.handler(worker_event, FakeContext())
-        lambda_function.handler(REQUEST, FakeContext())
+        handle(app, {**REQUEST, "run_as_job": True})
+        handle(app, REQUEST)
 
-    assert logged_actions(caplog) == ["submit:get_plan", "job:get_plan", "get_plan"]
+    assert logged_actions(caplog) == ["submit:get_plan", "get_plan"]
 
 
 def test_get_job_ignores_the_job_flag_in_its_timing_line(
-    lambda_function: ModuleType, caplog: pytest.LogCaptureFixture
+    app: ModuleType, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A poll is no submit, even when the client sends the flag on every request."""
     poll = {
@@ -332,6 +224,6 @@ def test_get_job_ignores_the_job_flag_in_its_timing_line(
     }
 
     with caplog.at_level(logging.INFO):
-        lambda_function.handler(poll, FakeContext())
+        handle(app, poll)
 
     assert logged_actions(caplog) == ["get_job"]

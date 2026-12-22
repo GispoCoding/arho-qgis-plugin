@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from database import codes, models
 from database.base import PROJECT_SRID
-from ryhti_client.wfs_importer import (
+from services.ryhti_client.ryhti_client.wfs_importer import (
     AreaGeometryMissingError,
     AreaNotFoundError,
     Bbox,
@@ -395,7 +395,9 @@ def test_import_area_without_geometry(
 
 def test_wfs_plan_client_paging(requests_mock: Mocker, monkeypatch: pytest.MonkeyPatch):
     """The client fetches both layers and pages through large results."""
-    monkeypatch.setattr("ryhti_client.wfs_importer.WFS_PAGE_SIZE", 2)
+    monkeypatch.setattr(
+        "services.ryhti_client.ryhti_client.wfs_importer.WFS_PAGE_SIZE", 2
+    )
     capabilities = (Path(__file__).parent / "wfs_capabilities.xml").read_text(
         encoding="utf-8"
     )

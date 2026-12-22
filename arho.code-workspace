@@ -96,7 +96,7 @@
             },
             {
                 // Start the container with `make dev-debug-ryhti` in `backend/`.
-                "name": "backend: attach to ryhti_client (docker)",
+                "name": "backend: attach to the API (docker)",
                 "type": "debugpy",
                 "request": "attach",
                 "connect": {
@@ -105,12 +105,9 @@
                 },
                 "pathMappings": [
                     {
-                        "localRoot": "${workspaceFolder:backend}/lambdas/ryhti_client",
-                        "remoteRoot": "/var/task"
-                    },
-                    {
-                        "localRoot": "${workspaceFolder:backend}/database",
-                        "remoteRoot": "/var/task/database"
+                        // The image keeps the layout of backend/ under /app (ADR 0009).
+                        "localRoot": "${workspaceFolder:backend}",
+                        "remoteRoot": "/app"
                     }
                 ],
                 "justMyCode": false
