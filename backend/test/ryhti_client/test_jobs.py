@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from services.tenants_helper import SignedIn
+
 # The job time limit, the same as Terraform sets in AWS.
 TIME_LIMIT = timedelta(seconds=900)
 
@@ -153,9 +155,11 @@ def test_job_run_logs_its_wait_and_run_time(
     assert 3000 <= int(line["wait_ms"]) < 60000
 
 
-def handle(app: ModuleType, request: dict[str, Any]) -> dict[str, Any]:
+def handle(
+    app: ModuleType, request: dict[str, Any], signed_in: SignedIn
+) -> dict[str, Any]:
     """Run a request through the handler of the endpoint."""
-    return app.handle_request(json.dumps(request).encode())
+    return app.handle_request(json.dumps(request).encode(), signed_in)
 
 
 class RefusingStore:
@@ -166,12 +170,12 @@ class RefusingStore:
 
 
 def test_submit_answers_502_when_the_job_cannot_be_started(
-    app: ModuleType, monkeypatch: pytest.MonkeyPatch
+    app: ModuleType, dba_signed_in: SignedIn, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The caller is told at once, instead of polling a job that never runs."""
-    monkeypatch.setattr(app, "job_store", RefusingStore)
+    monkeypatch.setattr(app, "job_store", lambda _signed_in: RefusingStore())
 
-    response = handle(app, {**REQUEST, "run_as_job": True})
+    response = handle(app, {**REQUEST, "run_as_job": True}, dba_signed_in)
 
     assert response == {
         "statusCode": 502,
@@ -201,20 +205,20 @@ def logged_actions(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 def test_submit_and_call_without_the_flag_log_separate_actions(
-    app: ModuleType, caplog: pytest.LogCaptureFixture
+    app: ModuleType, dba_signed_in: SignedIn, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The per-action duration query shows submits and calls without the job flag
     as separate rows. The job's own run has its job timing line (see above).
     """
     with caplog.at_level(logging.INFO):
-        handle(app, {**REQUEST, "run_as_job": True})
-        handle(app, REQUEST)
+        handle(app, {**REQUEST, "run_as_job": True}, dba_signed_in)
+        handle(app, REQUEST, dba_signed_in)
 
     assert logged_actions(caplog) == ["submit:get_plan", "get_plan"]
 
 
 def test_get_job_ignores_the_job_flag_in_its_timing_line(
-    app: ModuleType, caplog: pytest.LogCaptureFixture
+    app: ModuleType, dba_signed_in: SignedIn, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A poll is no submit, even when the client sends the flag on every request."""
     poll = {
@@ -224,6 +228,6 @@ def test_get_job_ignores_the_job_flag_in_its_timing_line(
     }
 
     with caplog.at_level(logging.INFO):
-        handle(app, poll)
+        handle(app, poll, dba_signed_in)
 
     assert logged_actions(caplog) == ["get_job"]

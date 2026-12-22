@@ -94,6 +94,16 @@ def test_read_api_db_credentials_from_its_own_file(tmp_path: Path) -> None:
     assert read_api_db_credentials("dev", tmp_path).user == "arho_dba"
 
 
+def test_credentials_never_show_the_password_in_repr_or_str(tmp_path: Path) -> None:
+    (tmp_path / "db-admin.yaml").write_text(CREDENTIALS, encoding="utf-8")
+
+    credentials = read_dba_credentials("dev", tmp_path)
+
+    assert credentials.password == "p: w#1"  # noqa: S105
+    assert "p: w#1" not in repr(credentials)
+    assert "p: w#1" not in str(credentials)
+
+
 def test_read_syke_apikey_strips_the_value(tmp_path: Path) -> None:
     (tmp_path / "syke-apikey").write_text("  key-2\n", encoding="utf-8")
 

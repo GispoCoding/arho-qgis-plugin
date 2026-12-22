@@ -2,6 +2,9 @@ services:
   db:
     volumes: !reset null
 
+  db_other:
+    volumes: !reset null
+
   db_manager:
     volumes: !reset null
 

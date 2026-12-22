@@ -19,7 +19,7 @@ COPY database database
 
 # The services package keeps the repository's layout, so that the imports are the same
 # in the image and on the host: the service, and the secrets helper (ADR 0009)
-COPY services/__init__.py services/secrets_helper.py services/
+COPY services/__init__.py services/secrets_helper.py services/tenants_helper.py services/
 
 # Copy service code
 COPY services/ryhti_client services/ryhti_client

@@ -5,6 +5,7 @@ from enum import Enum
 from typing import TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.engine import URL
 
 
 class ConnectionParameters(TypedDict):
@@ -18,13 +19,14 @@ class ConnectionParameters(TypedDict):
 class UserCredentials(BaseModel):
     """A database user and its password.
 
-    Unknown fields are errors, as in the secret files (ADR 0009).
+    Unknown fields are errors, as in the secret files (ADR 0009). The password stays out
+    of repr and str, so that a log line or a traceback never shows it (ADR 0004).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     user: str = Field(min_length=1)
-    password: str = Field(min_length=1)
+    password: str = Field(min_length=1, repr=False)
 
 
 class DbUser(Enum):
@@ -82,7 +84,39 @@ def get_connection_parameters(
     }
 
 
-def get_connection_string(
-    host: str, port: str, dbname: str, user: str, password: str
+def get_connection_string(  # noqa: PLR0913 (one argument per connection setting)
+    host: str,
+    port: str,
+    dbname: str,
+    user: str,
+    password: str,
+    *,
+    sslmode: str | None = None,
+    channel_binding: str | None = None,
+    require_auth: str | None = None,
 ) -> str:
-    return f"postgresql+psycopg://{user}:{password}@{host}:{port}/{dbname}"
+    """The SQLAlchemy URL of a connection, with the password and the query escaped.
+
+    The three settings are libpq's and go in the query string, which psycopg passes on.
+    They are optional for the connections built from the environment; every connection
+    to a tenant's cluster gets them from tenants_helper.connection_parameters.
+    """
+    query = {
+        name: value
+        for name, value in (
+            ("sslmode", sslmode),
+            ("channel_binding", channel_binding),
+            ("require_auth", require_auth),
+        )
+        if value is not None
+    }
+    url = URL.create(
+        "postgresql+psycopg",
+        username=user,
+        password=password,
+        host=host,
+        port=int(port),
+        database=dbname,
+        query=query,
+    )
+    return url.render_as_string(hide_password=False)

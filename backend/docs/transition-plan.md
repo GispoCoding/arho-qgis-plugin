@@ -72,13 +72,16 @@ the label `Upcloud infra`. Each task is an issue of type Epic, and each of its s
 sub-issue of type Task. The issues hold the steps, the "Done when" conditions and the
 dependencies (GitHub "blocked by" links), so change them there, not here.
 
-Tasks 01 to 05 can start now and run in parallel. Task 01 takes calendar time, not code, so
-it starts first. Its DVV application needs the X-Road server's outbound IP address, the NAT
-gateway address that task 02 creates, so do that part of 02 first. The longest chain is 05,
-06, 07, then 08 and 09, then 13 and 14. Task 14 does not wait for 13: there is no
-production on AWS, and production customers start on UpCloud directly. Its X-Road part
-starts early, because the DVV process for FI is slow. The AWS instances keep running until
-the test platform works; task 13 moves them and destroys every AWS deployment.
+Tasks 01 to 05 can start now and run in parallel. Task 01 takes calendar time, not code,
+so it starts first. Its DVV application needs the X-Road server's outbound IP address, the
+NAT gateway address that task 02 creates, so do that part of 02 first. The longest chain
+is 05, 06, 07, 09, 08, then 13 and 14. Task 08 starts once the API reads the sign-in
+(#709), but ends only on the test platform (09). Task 07 ends with the plugin's sign-in
+(#714), because the API's own login goes in the same pull request (#766). Task 14 does not
+wait for 13: there is no production on AWS, and production customers start on UpCloud
+directly. Its X-Road part starts early, because the DVV process for FI is slow. The AWS
+instances keep running until the test platform works; task 13 moves them and destroys
+every AWS deployment.
 
 | Task | Issue | Blocked by | Starts |
 |---|---|---|---|
@@ -89,7 +92,7 @@ the test platform works; task 13 moves them and destroys every AWS deployment.
 | 05 Merge the plugin repository | [#658](https://github.com/GispoCoding/arho/issues/658) | none | now |
 | 06 Portable application | [#659](https://github.com/GispoCoding/arho/issues/659) | 04, 05 | after 05 |
 | 07 Tenant-aware application | [#660](https://github.com/GispoCoding/arho/issues/660) | 04, 06 | after 06 |
-| 08 Plugin sign-in and API address | [#661](https://github.com/GispoCoding/arho/issues/661) | 04, 05, 07 | after 07 |
+| 08 Plugin sign-in and API address | [#661](https://github.com/GispoCoding/arho/issues/661) | 04, 05, 07 (#709 only), 09 | after #709 |
 | 09 Test platform on UpCloud | [#662](https://github.com/GispoCoding/arho/issues/662) | 02, 03, 06, 07 | after 07 |
 | 10 Access: WireGuard and IP allow lists | [#663](https://github.com/GispoCoding/arho/issues/663) | 02, 09 | with 09 |
 | 11 Monitoring and alerts | [#664](https://github.com/GispoCoding/arho/issues/664) | 09 | after 09 works |

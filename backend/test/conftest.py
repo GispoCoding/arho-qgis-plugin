@@ -16,6 +16,7 @@ import sqlalchemy
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from geoalchemy2.shape import from_shape
+from psycopg import sql
 from shapely import LineString, MultiPolygon, Point, box
 from shapely.geometry import MultiLineString, MultiPoint, shape
 from sqlalchemy.orm import Session, sessionmaker
@@ -24,13 +25,25 @@ from database import codes, enums, models
 from database.base import PROJECT_SRID
 from database.db_helper import (
     ConnectionParameters,
+    UserCredentials,
     get_connection_parameters,
     get_connection_string,
 )
 from database.enums import AttributeValueDataType
-from dev_secrets import write_dev_secrets
+from dev_secrets import host_addresses, local_registry, write_dev_secrets
 from services.db_manager import db_manager
-from services.secrets_helper import read_dba_credentials, read_su_credentials
+from services.secrets_helper import (
+    read_dba_credentials,
+    read_su_credentials,
+    secrets_dir,
+)
+from services.tenants_helper import (
+    REGISTRY_FILE,
+    SourceRegistry,
+    SourceTenant,
+    dump_registry,
+    render,
+)
 
 if TYPE_CHECKING:
     from geoalchemy2 import WKBElement
@@ -42,6 +55,10 @@ USE_DOCKER = (
 )
 
 LOCAL_TZ = ZoneInfo("Europe/Helsinki")
+
+# The QGIS test user of each local tenant (#709): a login with arho_read_write, not
+# DBA, so that a call made as the user is not made as DBA.
+QGIS_TEST_USER = UserCredentials(user="arho_test_user", password="arho_test_user_pw")
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -62,8 +79,69 @@ def pytest_addoption(parser, pluginmanager) -> None:
 
 
 @pytest.fixture(scope="session")
-def root_db_params() -> ConnectionParameters:
-    su = read_su_credentials()
+def secrets_directory() -> Path:
+    """The directory of the secret files that pytest_configure wrote.
+
+    Fixtures that read a secret take it from here, not from SECRETS_DIR at the time they
+    run, because a test may point SECRETS_DIR elsewhere (see the app fixture).
+    """
+    return secrets_dir()
+
+
+@pytest.fixture(scope="session")
+def tenant_registry() -> SourceRegistry:
+    """The local registry, with the addresses that the host sees.
+
+    The tenants of LOCAL_TENANTS in dev_secrets.py, each on its own database container;
+    the table names the variables of .env that each reads. Holds the plain tenant
+    secrets, which the tests send in the headers, as a QGIS user does.
+    """
+    return local_registry(host_addresses())
+
+
+@pytest.fixture(scope="session")
+def rendered_registry_dir(
+    tmp_path_factory: pytest.TempPathFactory, tenant_registry: SourceRegistry
+) -> Path:
+    """A directory with the rendered tenant_registry, the only form the API reads."""
+    directory = tmp_path_factory.mktemp("registry")
+    (directory / REGISTRY_FILE).write_text(
+        dump_registry(render(tenant_registry)), encoding="utf-8"
+    )
+    return directory
+
+
+def tenant_db_params(
+    tenant: SourceTenant, login: UserCredentials, dbname: str | None = None
+) -> ConnectionParameters:
+    """The parameters of a tenant's database, at its address in the registry."""
+    assert tenant.database.host is not None
+    return {
+        "host": tenant.database.host,
+        "port": str(tenant.database.port),
+        "dbname": dbname or tenant.database.name,
+        "user": login.user,
+        "password": login.password,
+    }
+
+
+def tenant_root_db_params(tenant: SourceTenant) -> ConnectionParameters:
+    """SU on the maintenance database of the tenant's container."""
+    return tenant_db_params(
+        tenant,
+        read_su_credentials(tenant.tenant_id),
+        os.environ.get("DB_MAINTENANCE_NAME", ""),
+    )
+
+
+# The fixtures below are for the first local tenant: they read the same variables
+# (TENANT_ID, DB_INSTANCE_ADDRESS, DB_INSTANCE_PORT) as LOCAL_TENANTS[0] in
+# dev_secrets.py, so they reach the same database as tenant_registry.tenants[0].
+
+
+@pytest.fixture(scope="session")
+def root_db_params(secrets_directory: Path) -> ConnectionParameters:
+    su = read_su_credentials(directory=secrets_directory)
     return {
         "host": os.environ.get("DB_INSTANCE_ADDRESS", ""),
         "port": os.environ.get("DB_INSTANCE_PORT", ""),
@@ -74,8 +152,8 @@ def root_db_params() -> ConnectionParameters:
 
 
 @pytest.fixture(scope="session")
-def main_db_params() -> ConnectionParameters:
-    dba = read_dba_credentials()
+def main_db_params(secrets_directory: Path) -> ConnectionParameters:
+    dba = read_dba_credentials(directory=secrets_directory)
     return {
         "host": os.environ.get("DB_INSTANCE_ADDRESS", ""),
         "port": os.environ.get("DB_INSTANCE_PORT", ""),
@@ -86,8 +164,8 @@ def main_db_params() -> ConnectionParameters:
 
 
 @pytest.fixture(scope="session")
-def main_db_params_with_root_user() -> ConnectionParameters:
-    su = read_su_credentials()
+def main_db_params_with_root_user(secrets_directory: Path) -> ConnectionParameters:
+    su = read_su_credentials(directory=secrets_directory)
     return {
         "host": os.environ.get("DB_INSTANCE_ADDRESS", ""),
         "port": os.environ.get("DB_INSTANCE_PORT", ""),
@@ -120,31 +198,23 @@ if os.environ.get("MANAGE_DOCKER", USE_DOCKER):
 
     @pytest.fixture(scope="session", autouse=True)
     def wait_for_services(
-        docker_services: Services,
-        main_db_params: ConnectionParameters,
-        root_db_params: ConnectionParameters,
+        docker_services: Services, tenant_registry: SourceRegistry
     ) -> None:
-        def is_responsive(params) -> bool:
-            succeeds = False
-            try:
-                with psycopg.connect(**root_db_params):
-                    succeeds = True
-            except psycopg.OperationalError:
-                pass
-            return succeeds
-
-        wait_until_responsive(
-            timeout=20, pause=0.5, check=lambda: is_responsive(root_db_params)
-        )
+        wait_for_tenant_databases(tenant_registry)
 
 else:
 
     @pytest.fixture(scope="session", autouse=True)
-    def wait_for_services(
-        main_db_params: ConnectionParameters, root_db_params: ConnectionParameters
-    ) -> None:
+    def wait_for_services(tenant_registry: SourceRegistry) -> None:
+        wait_for_tenant_databases(tenant_registry)
+
+
+def wait_for_tenant_databases(registry: SourceRegistry) -> None:
+    """Wait until every local tenant's database container answers."""
+    for tenant in registry.tenants:
+        params = tenant_root_db_params(tenant)
         wait_until_responsive(
-            timeout=20, pause=0.5, check=lambda: is_responsive(root_db_params)
+            timeout=20, pause=0.5, check=lambda params=params: is_responsive(params)
         )
 
 
@@ -161,12 +231,65 @@ def current_head_version_id(alembic_cfg: Config) -> str | None:
 
 @pytest.fixture(scope="session", autouse=True)
 def hame_database_migrated(
-    wait_for_services: None,
-    root_db_params: ConnectionParameters,
-    main_db_params: ConnectionParameters,
+    wait_for_services: None, tenant_registry: SourceRegistry
 ) -> None:
-    db_manager.setup_db()
-    db_manager.migrate_db()
+    """Set up and migrate every local tenant's database, and add its QGIS test user.
+
+    Until #711 the commands read one database from the environment, so it is set to
+    each tenant's address from the registry in turn.
+    """
+    for tenant in tenant_registry.tenants:
+        assert tenant.database.host is not None
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("TENANT_ID", tenant.tenant_id)
+            patch.setenv("DB_INSTANCE_ADDRESS", tenant.database.host)
+            patch.setenv("DB_INSTANCE_PORT", str(tenant.database.port))
+            patch.setenv("DB_MAIN_NAME", tenant.database.name)
+            db_manager.setup_db()
+            db_manager.migrate_db()
+        add_qgis_test_user(tenant)
+
+
+def add_qgis_test_user(tenant: SourceTenant) -> None:
+    """Add QGIS_TEST_USER to the tenant's cluster, unless it is there already."""
+    su = read_su_credentials(tenant.tenant_id)
+    user = sql.Identifier(QGIS_TEST_USER.user)
+    with psycopg.connect(**tenant_db_params(tenant, su), autocommit=True) as connection:
+        exists = connection.execute(
+            "SELECT 1 FROM pg_roles WHERE rolname = %s", (QGIS_TEST_USER.user,)
+        ).fetchone()
+        if not exists:
+            connection.execute(
+                sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                    user, sql.Literal(QGIS_TEST_USER.password)
+                )
+            )
+        connection.execute(sql.SQL("GRANT arho_read_write TO {}").format(user))
+
+
+@pytest.fixture(scope="session")
+def qgis_user(hame_database_migrated: None) -> UserCredentials:
+    """The QGIS test user, a login with arho_read_write in every local tenant."""
+    return QGIS_TEST_USER
+
+
+@pytest.fixture
+def tenant_headers(tenant_registry: SourceRegistry) -> Callable[[str], dict[str, str]]:
+    """Make the two tenant headers of a call to a tenant (ADR 0004).
+
+    The user's login goes in the client's own auth parameter, which writes the
+    Authorization: Basic header: auth=(login.user, login.password).
+    """
+
+    def headers(tenant_id: str) -> dict[str, str]:
+        tenant = tenant_registry.tenant(tenant_id)
+        assert tenant is not None
+        return {
+            "X-Arho-Tenant": tenant_id,
+            "X-Arho-Tenant-Secret": tenant.tenant_secrets[0],
+        }
+
+    return headers
 
 
 def wait_until_responsive(check, timeout, pause, clock=timeit.default_timer) -> None:
@@ -195,8 +318,8 @@ def is_responsive(params):
 
 
 @pytest.fixture
-def su_session() -> Generator[Session]:
-    user = read_su_credentials()
+def su_session(secrets_directory: Path) -> Generator[Session]:
+    user = read_su_credentials(directory=secrets_directory)
     connection_parameters = get_connection_parameters(user)
     connection_string = get_connection_string(**connection_parameters)
     engine = sqlalchemy.create_engine(connection_string)
@@ -206,8 +329,8 @@ def su_session() -> Generator[Session]:
 
 
 @pytest.fixture(scope="session")
-def dba_connection_string() -> str:
-    user = read_dba_credentials()
+def dba_connection_string(secrets_directory: Path) -> str:
+    user = read_dba_credentials(directory=secrets_directory)
     connection_parameters = get_connection_parameters(user)
     return get_connection_string(**connection_parameters)
 

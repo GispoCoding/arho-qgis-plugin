@@ -17,11 +17,11 @@ import simplejson as json
 from botocore.config import Config
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import Response as HTTPResponse
+from fastapi.responses import JSONResponse, Response as HTTPResponse
 from owslib.util import ServiceException
 from pydantic import ValidationError
 
-from database.db_helper import get_connection_parameters, get_connection_string
+from database.db_helper import get_connection_string
 from database.enums import JobStatus
 from services.ryhti_client.ryhti_client.database_client import (
     ApprovalDateRequiredError,
@@ -50,7 +50,13 @@ from services.ryhti_client.ryhti_client.wfs_importer import (
     WfsPlanClient,
     WfsPlanImporter,
 )
+from services.ryhti_client.sign_in import DevelopmentFallback, SignInError, sign_in
 from services.secrets_helper import read_api_db_credentials, read_syke_apikey
+from services.tenants_helper import (
+    SignedIn,
+    connection_parameters,
+    read_tenant_registry,
+)
 
 if TYPE_CHECKING:
     from database import models
@@ -67,8 +73,24 @@ if os.environ.get("DEBUGPY") == "1":
         print("Waiting for VS Code debugger to attach...", flush=True)
         debugpy.wait_for_client()  # noqa: T100
 
-# The temporary login of the API, until #709 connects as the user who called.
-user_credentials = read_api_db_credentials()
+# The rendered registry (ADR 0003). The import fails, so the API does not start, if the
+# file is missing, broken or not rendered. It is the same for every call; the tenant
+# and the login of a call never go into module-level state.
+tenant_registry = read_tenant_registry()
+
+# The development fallback (#709): a call without any sign-in header runs as the
+# temporary login of #703. Only the development Compose file turns it on; #766 removes it.
+development_fallback: DevelopmentFallback | None = None
+if os.environ.get("ARHO_DEV_LOGIN_FALLBACK", "").lower() == "true":
+    fallback_tenant = os.environ["TENANT_ID"]
+    development_fallback = DevelopmentFallback(
+        tenant_id=fallback_tenant, login=read_api_db_credentials(fallback_tenant)
+    )
+    LOGGER.warning(
+        "ARHO_DEV_LOGIN_FALLBACK is on: a call without sign-in headers runs as tenant "
+        "%r with the login of api-db.yaml. For development only.",
+        fallback_tenant,
+    )
 
 xroad_syke_client_secret = os.environ.get("XROAD_SYKE_CLIENT_SECRET", "")
 public_api_key = read_syke_apikey()
@@ -371,16 +393,16 @@ def finalize_plan_action(
     )
 
 
-type HandlerType = Callable[[bytes], Response]
+type HandlerType = Callable[[bytes, SignedIn], Response]
 
 
 def return_500_on_unhandled_exceptions[**P, R](func: HandlerType) -> HandlerType:
     """Decorator to catch unhandled exceptions and return a 500 response."""
 
     @wraps(func)
-    def wrapper(body: bytes) -> Response:
+    def wrapper(body: bytes, signed_in: SignedIn) -> Response:
         try:
-            return func(body)
+            return func(body, signed_in)
         except Exception:
             LOGGER.exception("Unhandled exception in lambda handler.")
             return Response(
@@ -438,10 +460,10 @@ def log_action_duration(func: HandlerType) -> HandlerType:
     """Decorator to log the duration line of a request, see log_invocation_duration."""
 
     @wraps(func)
-    def wrapper(body: bytes) -> Response:
+    def wrapper(body: bytes, signed_in: SignedIn) -> Response:
         start = time.perf_counter()
         try:
-            return func(body)
+            return func(body, signed_in)
         finally:
             action = "unknown"
             try:
@@ -454,19 +476,25 @@ def log_action_duration(func: HandlerType) -> HandlerType:
     return wrapper
 
 
-def run_action(event: ArhoPayload) -> Response:
+def database_url(signed_in: SignedIn) -> str:
+    """The connection to the tenant's database as the signed-in user (ADR 0004)."""
+    return get_connection_string(
+        **connection_parameters(signed_in.database, signed_in.login)
+    )
+
+
+def run_action(event: ArhoPayload, signed_in: SignedIn) -> Response:
     """Run the action of a request that has passed check_request.
 
     Every action except get_upload_url runs here, so every caller gets the same
     response to the same request. The event is the normalized request body,
-    without headers.
+    without headers. The action connects to the tenant's database as the user.
     """
     event_type = Action(event["action"])
     debug_json = event.get("save_json", False)
     plan_uuid = event.get("plan_uuid", None)
 
-    connection_params = get_connection_parameters(user_credentials)
-    database_client = DatabaseClient(get_connection_string(**connection_params))
+    database_client = DatabaseClient(database_url(signed_in))
     client = RyhtiClient(
         debug_json=debug_json,
         public_api_key=public_api_key,
@@ -742,23 +770,21 @@ def run_action(event: ArhoPayload) -> Response:
     return lambda_response
 
 
-def job_store() -> JobStore:
-    return JobStore(
-        get_connection_string(**get_connection_parameters(user_credentials)),
-        job_time_limit,
-    )
+def job_store(signed_in: SignedIn) -> JobStore:
+    """The jobs of the tenant, as the user. The QGIS roles get the grants in #756."""
+    return JobStore(database_url(signed_in), job_time_limit)
 
 
-def submit_job(event: ArhoPayload) -> Response:
+def submit_job(event: ArhoPayload, signed_in: SignedIn) -> Response:
     """Store the request as a job, run it and answer with its id.
 
     The job runs at once, inside the submit call, until #704 runs jobs in a
     pool of worker processes.
     """
-    store = job_store()
+    store = job_store(signed_in)
 
     def run_at_once(job_id: str) -> None:
-        store.run(job_id, run_action)
+        store.run(job_id, lambda request: run_action(request, signed_in))
 
     request = {key: value for key, value in event.items() if key != "run_as_job"}
     try:
@@ -772,13 +798,13 @@ def submit_job(event: ArhoPayload) -> Response:
     return simple_response(202, "Job submitted.", {"job_id": job_id})
 
 
-def get_job(job_id: str) -> Response:
+def get_job(job_id: str, signed_in: SignedIn) -> Response:
     """Respond with the state of the job, and its result when it is done.
 
     The response is 200 whenever the job is found, so that an error status
     always means that the poll failed, never that the job failed.
     """
-    job = job_store().get(job_id)
+    job = job_store(signed_in).get(job_id)
     if job is None:
         return simple_response(
             404, "Job not found.", {"error": f"Job '{job_id}' does not exist."}
@@ -798,8 +824,11 @@ def get_job(job_id: str) -> Response:
 
 @return_500_on_unhandled_exceptions
 @log_action_duration
-def handle_request(body: bytes) -> Response:
+def handle_request(body: bytes, signed_in: SignedIn) -> Response:
     """Answer a request to the endpoint: body is the JSON request.
+
+    signed_in is the tenant and the user of the call; every database connection of the
+    request uses it.
 
     We want to return general result message of the lambda run, as well as the
     Ryhti API response for actions that call the Ryhti API.
@@ -811,19 +840,36 @@ def handle_request(body: bytes) -> Response:
     if request_error is not None:
         response = request_error
     elif is_job_submit(event):
-        response = submit_job(event)
+        response = submit_job(event, signed_in)
     elif event["action"] == Action.GET_UPLOAD_URL:
         response = create_upload_url()
     elif event["action"] == Action.GET_JOB:
-        response = get_job(cast("str", event.get("job_id")))
+        response = get_job(cast("str", event.get("job_id")), signed_in)
     else:
-        response = run_action(event)
+        response = run_action(event, signed_in)
     return response
 
 
 # The web service (ADR 0010). No API description pages: the API is not public.
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
+# What the sign-in of every call reads (ADR 0004): the same for every call.
+app.state.tenant_registry = tenant_registry
+app.state.development_fallback = development_fallback
+
+
+@app.exception_handler(SignInError)
+async def sign_in_failed(_request: Request, error: SignInError) -> JSONResponse:
+    """Answer a failed sign-in with its 401 or 503, in the body of every answer."""
+    return JSONResponse(
+        status_code=error.status_code,
+        content={
+            "title": error.title,
+            "details": {"error": error.error},
+            "ryhti_response": None,
+        },
+        headers=error.headers,
+    )
 
 
 async def raw_body(request: Request) -> bytes:
@@ -832,9 +878,12 @@ async def raw_body(request: Request) -> bytes:
 
 
 @app.post("/v0/ryhti")
-def ryhti(body: Annotated[bytes, Depends(raw_body)]) -> HTTPResponse:
+def ryhti(
+    body: Annotated[bytes, Depends(raw_body)],
+    signed_in: Annotated[SignedIn, Depends(sign_in)],
+) -> HTTPResponse:
     """Run an action. A plain def: FastAPI runs it in a worker thread."""
-    response = handle_request(body)
+    response = handle_request(body, signed_in)
     return HTTPResponse(
         content=json.dumps(response["body"]),
         status_code=response["statusCode"],
