@@ -44,6 +44,9 @@ Change both sides of a contract in the same pull request.
   or `repo: ` for the shared root files (`AGENTS.md`, `.github/`, `docs/`). A workflow
   that serves one part takes that part's prefix. Split a change to several parts into one
   commit per part.
+- A commit that changes only documentation, meaning Markdown files such as ADRs, READMEs,
+  `AGENTS.md` and `docs/`, adds `Docs: ` after the part prefix:
+  `backend: Docs: The API service, ADR 0010`.
 - End every commit message and pull request description with the line
   `Assisted-by: Claude Code`. It replaces the `Co-Authored-By` trailer and the session
   link: those stay out.
