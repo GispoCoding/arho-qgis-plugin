@@ -9,6 +9,7 @@ from database.db_helper import UserCredentials
 from services.tenants_helper import (
     RegistryError,
     RenderedRegistry,
+    SignedIn,
     SourceRegistry,
     check_credential_files,
     connection_parameters,
@@ -159,6 +160,23 @@ def test_repr_and_str_never_show_a_secret() -> None:
         for text in (repr(model), str(model)):
             assert "hunter" not in text
             assert "sha256:" not in text
+
+
+def test_signed_in_never_shows_the_password_or_an_xroad_secret() -> None:
+    with_tls = source(
+        tenant(xroad={**XROAD, "tls_certificate": "certificate", "tls_key": TLS_KEY})
+    ).tenants[0]
+    signed_in = SignedIn(
+        tenant_id=with_tls.tenant_id,
+        database=with_tls.database,
+        xroad=with_tls.xroad,
+        login=UserCredentials(user="planner", password="hunter6-password"),  # noqa: S106
+        roles=frozenset({"arho_read_write"}),
+    )
+
+    for text in (repr(signed_in), str(signed_in)):
+        assert "hunter" not in text
+        assert "planner" in text
 
 
 # Rendering

@@ -37,6 +37,19 @@ give the same `401`, so the answer does not tell which tenants exist. A caller w
 both checks but lacks the role an action needs gets a `403` that names the role
 ([0005](0005-database-credentials-per-tenant.md)).
 
+A failed database login is told apart from a cluster that is not available by whether the
+server asked for the password: psycopg reports no SQLSTATE for a failed connection, but
+libpq records whether the password was used (`pgconn.used_password`). If it was, the
+cluster refused this login (a wrong password, an unknown or expired user, a role that may
+not log in or connect), and the answer is the same `401`. If it was not, the connection
+failed before the login was checked (unreachable, refused, too many connections, failed TLS
+or channel binding, an authentication method other than SCRAM), and the answer is `503`
+"The database is not available.", logged at `ERROR` with the `tenant_id` and the reason.
+Two configuration mistakes land on the other side: a `pg_hba.conf` rule that rejects the
+connection gives `503`, and a database name in the registry that does not exist gives
+`401`, because PostgreSQL checks it only after the password. Both affect every user of the
+tenant, so the logs show them at once.
+
 The tenant secret is the first gate, in front of the database. It also covers a case the
 separate clusters do not: decision 4 gives every cluster the same role names, so one person's
 password could happen to work on another tenant's cluster.

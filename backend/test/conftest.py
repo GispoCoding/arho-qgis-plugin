@@ -32,7 +32,11 @@ from database.db_helper import (
 from database.enums import AttributeValueDataType
 from dev_secrets import host_addresses, local_registry, write_dev_secrets
 from services.db_manager import db_manager
-from services.secrets_helper import read_dba_credentials, read_su_credentials
+from services.secrets_helper import (
+    read_dba_credentials,
+    read_su_credentials,
+    secrets_dir,
+)
 from services.tenants_helper import (
     REGISTRY_FILE,
     SourceRegistry,
@@ -72,6 +76,16 @@ def pytest_addoption(parser, pluginmanager) -> None:
         default=False,
         help="Run tests without mounting dev files to containers.",
     )
+
+
+@pytest.fixture(scope="session")
+def secrets_directory() -> Path:
+    """The directory of the secret files that pytest_configure wrote.
+
+    Fixtures that read a secret take it from here, not from SECRETS_DIR at the time they
+    run, because a test may point SECRETS_DIR elsewhere (see the app fixture).
+    """
+    return secrets_dir()
 
 
 @pytest.fixture(scope="session")
@@ -126,8 +140,8 @@ def tenant_root_db_params(tenant: SourceTenant) -> ConnectionParameters:
 
 
 @pytest.fixture(scope="session")
-def root_db_params() -> ConnectionParameters:
-    su = read_su_credentials()
+def root_db_params(secrets_directory: Path) -> ConnectionParameters:
+    su = read_su_credentials(directory=secrets_directory)
     return {
         "host": os.environ.get("DB_INSTANCE_ADDRESS", ""),
         "port": os.environ.get("DB_INSTANCE_PORT", ""),
@@ -138,8 +152,8 @@ def root_db_params() -> ConnectionParameters:
 
 
 @pytest.fixture(scope="session")
-def main_db_params() -> ConnectionParameters:
-    dba = read_dba_credentials()
+def main_db_params(secrets_directory: Path) -> ConnectionParameters:
+    dba = read_dba_credentials(directory=secrets_directory)
     return {
         "host": os.environ.get("DB_INSTANCE_ADDRESS", ""),
         "port": os.environ.get("DB_INSTANCE_PORT", ""),
@@ -150,8 +164,8 @@ def main_db_params() -> ConnectionParameters:
 
 
 @pytest.fixture(scope="session")
-def main_db_params_with_root_user() -> ConnectionParameters:
-    su = read_su_credentials()
+def main_db_params_with_root_user(secrets_directory: Path) -> ConnectionParameters:
+    su = read_su_credentials(directory=secrets_directory)
     return {
         "host": os.environ.get("DB_INSTANCE_ADDRESS", ""),
         "port": os.environ.get("DB_INSTANCE_PORT", ""),
@@ -259,6 +273,25 @@ def qgis_user(hame_database_migrated: None) -> UserCredentials:
     return QGIS_TEST_USER
 
 
+@pytest.fixture
+def tenant_headers(tenant_registry: SourceRegistry) -> Callable[[str], dict[str, str]]:
+    """Make the two tenant headers of a call to a tenant (ADR 0004).
+
+    The user's login goes in the client's own auth parameter, which writes the
+    Authorization: Basic header: auth=(login.user, login.password).
+    """
+
+    def headers(tenant_id: str) -> dict[str, str]:
+        tenant = tenant_registry.tenant(tenant_id)
+        assert tenant is not None
+        return {
+            "X-Arho-Tenant": tenant_id,
+            "X-Arho-Tenant-Secret": tenant.tenant_secrets[0],
+        }
+
+    return headers
+
+
 def wait_until_responsive(check, timeout, pause, clock=timeit.default_timer) -> None:
     """Wait until a service is responsive.
     Taken from docker_services.wait_until_responsive
@@ -285,8 +318,8 @@ def is_responsive(params):
 
 
 @pytest.fixture
-def su_session() -> Generator[Session]:
-    user = read_su_credentials()
+def su_session(secrets_directory: Path) -> Generator[Session]:
+    user = read_su_credentials(directory=secrets_directory)
     connection_parameters = get_connection_parameters(user)
     connection_string = get_connection_string(**connection_parameters)
     engine = sqlalchemy.create_engine(connection_string)
@@ -296,8 +329,8 @@ def su_session() -> Generator[Session]:
 
 
 @pytest.fixture(scope="session")
-def dba_connection_string() -> str:
-    user = read_dba_credentials()
+def dba_connection_string(secrets_directory: Path) -> str:
+    user = read_dba_credentials(directory=secrets_directory)
     connection_parameters = get_connection_parameters(user)
     return get_connection_string(**connection_parameters)
 

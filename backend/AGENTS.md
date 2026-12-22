@@ -53,9 +53,10 @@ actions answer 405. The action's `statusCode` is the HTTP status and its `body` 
 body. `docker-compose.dev.yml` runs it as `api` on host port 8084 (`API_PORT`); the
 `dev-ryhti-*` targets in `Makefile` show how to call it.
 
-`app.py` holds the FastAPI app and the action code; the rest is in the package
-`services/ryhti_client/ryhti_client/`. The API shares the `database` package (mounted
-into the container in development).
+`app.py` holds the FastAPI app and the action code, and `sign_in.py` the sign-in
+dependency (ADR 0004); the code that needs no web server is in the package
+`services/ryhti_client/ryhti_client/`, which never imports FastAPI. The API shares the
+`database` package (mounted into the container in development).
 `DatabaseClient` (`database_client.py`) handles persistence and holds the exception types
 of the package. `PlanSerializer` (`serializer.py`, counterpart of `deserializer.py`) turns
 ORM objects into Ryhti JSON and is exposed as `DatabaseClient.serializer`.
@@ -132,7 +133,11 @@ A table or column change is also a change to the plugin contract: see `../AGENTS
 - Two local tenants, `TENANT_ID` on `db` and `other` on `db_other`, each on its own
   container (#709). The session sets up and migrates both and adds the QGIS test user
   `qgis_user` (not DBA) to each. `tenant_registry` is the local registry with the host's
-  addresses and the plain secrets; `sign_in_headers` makes a call's sign-in headers.
+  addresses and the plain secrets; `tenant_headers` makes a call's two tenant headers, and
+  the login goes in the client's `auth=(user, password)`.
+- API tests in the test process: `app` imports the API with the development fallback off.
+  Tests of what comes after the sign-in call `handle_request` with `signed_in` (the QGIS
+  test user) or use `signed_in_app`; the job tests use `dba_signed_in` until #756.
 - The session first writes the secret files from the environment into `SECRETS_DIR`
   (`dev_secrets.py`); the fixtures read the credentials from them, as the services do.
   The owner test of the secret files needs Linux and passwordless sudo, so it runs only

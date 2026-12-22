@@ -124,6 +124,9 @@ services:
       - DB_INSTANCE_PORT=5432
       - DB_MAIN_NAME=${DB_MAIN_NAME}
       - TENANT_ID=${TENANT_ID}
+      # A call without sign-in headers runs as TENANT_ID with the login of api-db.yaml,
+      # until the plugin sends the headers (#714). Development only; #766 removes it.
+      - ARHO_DEV_LOGIN_FALLBACK=true
       - XROAD_HTTP_PORT=1080
       - XROAD_SERVER_ADDRESS=mock_xroad
       - XROAD_MEMBER_CLASS=COM

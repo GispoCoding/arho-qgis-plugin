@@ -16,6 +16,8 @@ The registry has two forms, which share every field except the tenant secrets:
 credential files;
 `python -m services.tenants_helper render` writes the rendered copy.
 
+`SignedIn` is a tenant and a database login that the API has checked (ADR 0004).
+
 Errors never include a secret, so they are safe to log.
 """
 
@@ -40,6 +42,9 @@ from pydantic import (
     model_validator,
 )
 
+from database.db_helper import (
+    UserCredentials,  # noqa: TC001 (SignedIn needs it at runtime)
+)
 from services.secrets_helper import (
     SecretError,
     TenantId,
@@ -49,8 +54,6 @@ from services.secrets_helper import (
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-
-    from database.db_helper import UserCredentials
 
 REGISTRY_FILE = "tenants.yaml"
 SECRET_HASH_PREFIX = "sha256:"  # noqa: S105 (a prefix, not a secret)
@@ -291,6 +294,22 @@ def render(registry: SourceRegistry) -> RenderedRegistry:
             hash_secret(secret) for secret in tenant["tenant_secrets"]
         ]
     return RenderedRegistry.model_validate(data)
+
+
+class SignedIn(_Model):
+    """A call that passed both checks of ADR 0004: the tenant and the user's login.
+
+    The API makes one per call and passes it on as an argument, so nothing about the
+    tenant or the login is kept between calls. It holds no tenant secret and no whole
+    registry entry; repr and str show no password and no X-Road secret.
+    """
+
+    tenant_id: TenantId
+    database: TenantDatabase
+    xroad: TenantXRoad | None
+    login: UserCredentials
+    # The user's arho_* group roles, read when the login was checked.
+    roles: frozenset[str]
 
 
 def dump_registry(registry: Registry[Any]) -> str:

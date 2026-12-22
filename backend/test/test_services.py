@@ -32,8 +32,9 @@ if TYPE_CHECKING:
     from pytest_docker.plugin import Services
     from sqlalchemy.orm import Session
 
-    from database.db_helper import ConnectionParameters
+    from database.db_helper import ConnectionParameters, UserCredentials
     from database.models import Plan, PlanMatter, RyhtiLifecycleBase
+    from services.tenants_helper import SourceRegistry
 
 
 @pytest.fixture(scope="module")
@@ -466,6 +467,41 @@ def test_get_plan(get_plan: None, main_db_params: ConnectionParameters) -> None:
             assert not errors
     finally:
         conn.close()
+
+
+def test_signed_in_call_reaches_the_database_of_its_tenant(
+    ryhti_client_url: str,
+    tenant_headers: Callable[[str], dict[str, str]],
+    tenant_registry: SourceRegistry,
+    qgis_user: UserCredentials,
+    complete_test_plan: Plan,
+) -> None:
+    """The API container signs the user in to each tenant with the rendered registry.
+
+    The plan is in the first tenant's database only, so the same call finds it there
+    and not in the other tenant's.
+    """
+    event = json.dumps({"action": "get_plan", "plan_uuid": complete_test_plan.id})
+    first, other = (t.tenant_id for t in tenant_registry.tenants)
+
+    login = (qgis_user.user, qgis_user.password)
+
+    found = requests.post(
+        ryhti_client_url, data=event, headers=tenant_headers(first), auth=login
+    )
+    not_found = requests.post(
+        ryhti_client_url, data=event, headers=tenant_headers(other), auth=login
+    )
+    refused = requests.post(
+        ryhti_client_url,
+        data=event,
+        headers={**tenant_headers(first), "X-Arho-Tenant-Secret": "x" * 44},
+        auth=login,
+    )
+
+    assert found.status_code == HTTPStatus.OK
+    assert not_found.status_code == HTTPStatus.NOT_FOUND
+    assert refused.status_code == HTTPStatus.UNAUTHORIZED
 
 
 @pytest.fixture
